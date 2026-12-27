@@ -35,6 +35,7 @@ if not folder then
     folder.Parent = workspace
 end
 local active = {}
+local generations = setmetatable({}, {__mode = "k"})
 local lastCommand = setmetatable({}, {__mode="k"})
 
 local function allowed(user)
@@ -199,8 +200,15 @@ local function startBot(user, mode)
         return reply(user,"error","Spawn your character first")
     end
     cleanup(user)
+    local thisGeneration = (generations[user] or 0) + 1
+    generations[user] = thisGeneration
     local model, why = spawnModel(user)
     if not model then return reply(user,"error",why) end
+    -- Creating a R6 rig can yield. STOP must cancel an in-flight spawn.
+    if generations[user] ~= thisGeneration or user.Parent ~= Players then
+        model:Destroy()
+        return
+    end
     local botRoot, botHum = rootAndHum(model)
     if not botRoot or not botHum then model:Destroy();return end
     botHum.MaxHealth = cfg.health
@@ -229,6 +237,7 @@ remote.OnServerEvent:Connect(function(user, command, mode)
     if command=="spawn" then
         startBot(user,mode)
     elseif command=="stop" then
+        generations[user] = (generations[user] or 0) + 1
         cleanup(user)
         reply(user,"status","Kill Bot stopped")
     elseif command=="status" then
@@ -237,7 +246,9 @@ remote.OnServerEvent:Connect(function(user, command, mode)
     end
 end)
 Players.PlayerRemoving:Connect(function(user)
+    generations[user] = (generations[user] or 0) + 1
     cleanup(user)
     lastCommand[user]=nil
+    generations[user]=nil
 end)
 print("[VoidDivine V1] Kill Bot Studio test lab ready")
