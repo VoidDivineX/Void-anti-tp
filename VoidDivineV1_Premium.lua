@@ -947,10 +947,16 @@ local lastCorrection = -math.huge
 local grabReturnUntil = 0
 local grabCorrections = 0
 local grabWasActive = false
-local serverEscapeRequested = false
-local grabEpoch = 0
 local lastEventTeleport = -math.huge
 local grabCorrectionAfter = 0
+-- One pre-grab anchor is kept for the entire rescue and a brief release grace
+-- period. The previous implementation stopped correcting on the same frame
+-- the game cleared the Held/PlatformStand flag, missing delayed server snaps.
+local grabReturnState = {
+    home=nil, homeChar=nil, signalHome=nil, signalChar=nil,
+    signalSavedAt=-math.huge, startedAt=-math.huge,
+    releasedAt=-math.huge, escapeRequests=0,
+}
 function allConnections.grabReliability.status(message)
     allConnections.grabReliability.diagnostics.status=message
     if allConnections.grabReliability.statusLabel and allConnections.grabReliability.statusLabel.Parent then
@@ -960,11 +966,15 @@ function allConnections.grabReliability.status(message)
     end
 end
 local function resetGrab()
-    grabEpoch = grabEpoch + 1 -- cancels delayed snap-backs when OFF/respawned
     checkpoint, lastCheckpoint, lastGrabAction = nil, 0, -math.huge
     lastCorrection, grabReturnUntil, grabCorrections = -math.huge, 0, 0
-    grabWasActive, serverEscapeRequested = false, false
+    grabWasActive = false
     grabCorrectionAfter = 0
+    grabReturnState.home, grabReturnState.homeChar = nil, nil
+    grabReturnState.signalHome, grabReturnState.signalChar = nil, nil
+    grabReturnState.signalSavedAt = -math.huge
+    grabReturnState.startedAt, grabReturnState.releasedAt = -math.huge, -math.huge
+    grabReturnState.escapeRequests = 0
     allConnections.grabReliability.signals.at=-math.huge
     allConnections.grabReliability.signals.source="None"
 end
@@ -1004,7 +1014,27 @@ function allConnections.grabReliability.start()
             if not char or outgoingCarry(char,hum) then return end
             -- The event was delivered to this client; never assume the
             -- sender is identified from an untyped payload.
-            allConnections.grabReliability.signals.at=os.clock()
+            local signalNow=os.clock()
+            -- Capture position at the INCOMING event, before a grab-induced
+            -- snap. Prefer an earlier grounded checkpoint if already known.
+            -- Never replace an origin belonging to an active rescue.
+            if not grabReturnState.home and char==player.Character then
+                local _,h,r=characterParts()
+                if h and r then
+                    if checkpoint and signalNow-lastCheckpoint<=4.0 then
+                        grabReturnState.signalHome=checkpoint
+                        grabReturnState.signalChar=char
+                        grabReturnState.signalSavedAt=signalNow
+                    elseif not h.Sit and not h.PlatformStand
+                        and not r.Anchored and h.WalkSpeed>=1
+                        and h.FloorMaterial~=Enum.Material.Air then
+                        grabReturnState.signalHome=char:GetPivot()
+                        grabReturnState.signalChar=char
+                        grabReturnState.signalSavedAt=signalNow
+                    end
+                end
+            end
+            allConnections.grabReliability.signals.at=signalNow
             allConnections.grabReliability.signals.source=inst.Name
             allConnections.grabReliability.signals.count=allConnections.grabReliability.signals.count+1
             allConnections.grabReliability.status("INCOMING "..inst.Name.." / checking restraint")
@@ -1037,7 +1067,8 @@ end
 
 local function updateCheckpoint(now)
     if ragdollTrip or savedConfig.isOutboundActionActive()
-        or now - lastCheckpoint < 0.2 then return end
+        or grabReturnState.home or now < grabReturnUntil
+        or now - lastCheckpoint < 0.12 then return end
     local char, hum, root = characterParts()
     if not char or isHeld(char, hum, root) then return end
     if grounded(char, hum, root) then
@@ -1046,72 +1077,123 @@ local function updateCheckpoint(now)
     end
 end
 
+-- Anti Grab is distinct from Anti Farm, Auto Block and outbound player actions.
+-- We never overwrite home during a grab. Correction works AFTER release too.
+-- Limit snaps: no permanent character anchoring or walking-speed suppression.
 local function antiGrabTick(now)
-    if ragdollTrip or savedConfig.isOutboundActionActive() then return end
-    local char, hum, root = characterParts()
+    if ragdollTrip then return end
+    if savedConfig.isOutboundActionActive() then
+        -- A deliberate Bring/TP must never fight a stale incoming-grab return.
+        if grabReturnState.home then resetGrab() end
+        return
+    end
+    local char,hum,root=characterParts()
     if not char then return end
-    local held = isHeld(char, hum, root)
-    if not held and now >= grabReturnUntil then updateCheckpoint(now) end
+    local held=isHeld(char,hum,root)
+    local signal=allConnections.grabReliability.signals
 
-    if held and (not grabWasActive or now - lastGrabAction >= 0.90) then
-        lastGrabAction = now
-        allConnections.grabReliability.diagnostics.detected=allConnections.grabReliability.diagnostics.detected+1
-        allConnections.grabReliability.status("RESTRAINT DETECTED / "..allConnections.grabReliability.signals.source)
-        grabReturnUntil = now + 2.20
-        grabCorrectionAfter = now + 0.20 -- matches original TFK 0.2s snap-back
-        grabCorrections = 0
-        local epoch = grabEpoch
-        local savedCharacter = char
-        local savedReturn = checkpoint and now - lastCheckpoint <= 5 and checkpoint or nil
+    -- Some experiences expose CarryStarted/Grabbed only for a single frame,
+    -- without persisting PlatformStand. Use an explicit incoming carry signal
+    -- plus displacement from a pre-signal anchor as a conservative fallback.
+    if not held and not grabReturnState.home and grabReturnState.signalHome
+        and grabReturnState.signalChar==char and now-grabReturnState.signalSavedAt<=1.25
+        and (signal.source=="CarryStarted" or signal.source=="Grabbed"
+            or signal.source=="BeingCarried")
+        and (root.Position-grabReturnState.signalHome.Position).Magnitude>=22
+        and hum.MoveDirection.Magnitude<0.07 then
+        held=true
+        allConnections.grabReliability.status("INCOMING CARRY / position changed")
+    end
 
-        -- Ask the game's normal request/carry system to let go, if available.
-        fire("StopCarry")
-        fire("DeclineRequest")
-        local sent, ownsController = requestTFKAntiGrab(now)
-        if sent then allConnections.grabReliability.diagnostics.requests=allConnections.grabReliability.diagnostics.requests+1 end
-        allConnections.grabReliability.status(sent and "ESCAPE REQUEST SENT (unconfirmed)"
-            or "ESCAPE REMOTE UNAVAILABLE / local recovery")
-        serverEscapeRequested = sent and ownsController
-
-        -- Like the TFK source: short delayed snap-back. Guard it so switching
-        -- OFF, respawning or a newer grab cannot move an unrelated character.
-        if not serverEscapeRequested then
-            task.delay(0.20, function()
-                if not alive or not enabled.AntiGrab or grabEpoch ~= epoch
-                    or player.Character ~= savedCharacter then return end
-                local c, h, r = characterParts()
-                if c ~= savedCharacter then return end
-                recover(c, h, r)
-                if savedReturn then
-                    pcall(function()
-                        c:PivotTo(savedReturn * CFrame.new(0, 1.5, 0))
-                    end)
-                end
-            end)
+    if not held and not grabReturnState.home and now>=grabReturnUntil then
+        updateCheckpoint(now)
+    end
+    if held and (not grabReturnState.home or grabReturnState.homeChar~=char
+        or now>=grabReturnUntil) then
+        -- This is the ONLY time we choose the pre-grab destination. Do NOT
+        -- re-capture it after a server warp or a repeated escape request.
+        local origin
+        if grabReturnState.signalChar==char and grabReturnState.signalHome
+            and now-grabReturnState.signalSavedAt<=2.0 then
+            origin=grabReturnState.signalHome
+        elseif checkpoint and now-lastCheckpoint<=5.0 then
+            origin=checkpoint
+        end
+        if not origin then
+            allConnections.grabReliability.status("GRAB FOUND / no safe pre-grab location")
+        else
+            grabReturnState.home=origin
+            grabReturnState.homeChar=char
+            grabReturnState.startedAt=now
+            grabReturnState.releasedAt=-math.huge
+            grabReturnUntil=now+4.5
+            grabCorrectionAfter=now+0.18
+            grabCorrections=0
+            grabReturnState.escapeRequests=0
+            lastCorrection=-math.huge
+            allConnections.grabReliability.diagnostics.detected=
+                allConnections.grabReliability.diagnostics.detected+1
+            allConnections.grabReliability.status("GRAB DETECTED / old position saved")
         end
     end
 
-    -- Brief bounded correction for a delayed local/server teleport.
-    if not serverEscapeRequested and held and checkpoint and now < grabReturnUntil
-        and now >= grabCorrectionAfter
-        and now - lastCheckpoint < 6 and grabCorrections < 4
-        and now - lastCorrection >= 0.22
-        and (root.Position - checkpoint.Position).Magnitude > 8 then
-        grabCorrections = grabCorrections + 1
-        lastCorrection = now
-        recover(char, hum, root)
-        pcall(function()
-            char:PivotTo(checkpoint * CFrame.new(0, 1.5, 0))
-        end)
+    if held and now-lastGrabAction>=0.86 and grabReturnState.escapeRequests<5 then
+        lastGrabAction=now
+        grabReturnState.escapeRequests=grabReturnState.escapeRequests+1
+        -- Both work while Auto Block is ON; a blocked hit can still grab.
+        fire("StopCarry")
+        fire("DeclineRequest")
+        local sent,controller=requestTFKAntiGrab(now)
+        if sent then
+            allConnections.grabReliability.diagnostics.requests=
+                allConnections.grabReliability.diagnostics.requests+1
+        end
+        if not grabReturnState.home then
+            allConnections.grabReliability.status("ESCAPE REQUEST / no return checkpoint")
+        elseif sent then
+            allConnections.grabReliability.status("ESCAPE REQUEST SENT / return armed")
+        else
+            allConnections.grabReliability.status("LOCAL ESCAPE / remote unavailable")
+        end
     end
-    if not held and grabWasActive then
-        -- Allow delayed server snaps to settle before capturing a new
-        -- checkpoint; don't pin the user to the old spot once walking.
-        grabReturnUntil=math.max(grabReturnUntil,now+0.55)
-        serverEscapeRequested=false
-        allConnections.grabReliability.status("RELEASED / monitoring delayed server teleport")
+
+    if grabReturnState.home and grabReturnState.homeChar==char and now<grabReturnUntil then
+        if not held and grabReturnState.releasedAt == -math.huge then
+            grabReturnState.releasedAt=now
+            -- The game may snap the player AFTER clearing Grabbed. Keep one
+            -- short post-release window, but stop before normal walking.
+            grabReturnUntil=math.min(grabReturnState.startedAt+5.0,now+1.85)
+            grabCorrectionAfter=math.min(grabCorrectionAfter,now)
+            allConnections.grabReliability.status("RELEASED / watching for delayed snap")
+        end
+        if not held and hum.MoveDirection.Magnitude>0.10 then
+            -- Don't pull the player back after intentional WASD movement.
+            grabReturnState.home,grabReturnState.homeChar=nil,nil
+            grabReturnUntil=now
+            allConnections.grabReliability.status("RETURN MONITOR ENDED / walking")
+        elseif now>=grabCorrectionAfter
+            and grabCorrections<7 and now-lastCorrection>=0.17
+            and (root.Position-grabReturnState.home.Position).Magnitude>6.0 then
+            grabCorrections=grabCorrections+1
+            lastCorrection=now
+            -- Try on both sides of release; server-authoritative positions
+            -- may override this best-effort client correction.
+            recover(char,hum,root)
+            local desired=grabReturnState.home*CFrame.new(0,1.5,0)
+            local ok=pcall(function()
+                char:PivotTo(desired)
+                root.AssemblyLinearVelocity=Vector3.zero
+                root.AssemblyAngularVelocity=Vector3.zero
+            end)
+            allConnections.grabReliability.status((ok and "RETURN TO OLD PLACE "
+                or "RETURN REQUEST FAILED ")..grabCorrections.."/7")
+        end
     end
-    grabWasActive = held
+    if grabReturnState.home and (now>=grabReturnUntil or grabReturnState.homeChar~=char) then
+        grabReturnState.home,grabReturnState.homeChar=nil,nil
+        allConnections.grabReliability.status("RETURN WINDOW FINISHED / free movement")
+    end
+    grabWasActive=held
 end
 
 -- ANTI RAGDOLL: immediate GettingUp + fast 8-hit classroom round trip.
@@ -2220,8 +2302,37 @@ local farmMonitored=setmetatable({}, {__mode="k"})
 local farmTargetHistory={}
 local farmNearbyHistory=setmetatable({}, {__mode="k"})
 local farmNearSampleAt=-math.huge
+-- Separate combat signals from verified damage. Auto Block may prevent all
+-- HP loss, so a nearby swing is ONLY a possible blocked attack, not a hit.
+V3Defense.FarmTelemetry={
+    nearbySwings=0, possibleBlocks=0, lastSwingAt=-math.huge,
+    pending=0, lastRenderAt=-math.huge, statusLabel=nil,
+}
+function V3Defense.FarmTelemetry.render(force)
+    local telemetry=V3Defense.FarmTelemetry
+    local now=os.clock()
+    if not force and now-telemetry.lastRenderAt<0.10 then return end
+    telemetry.lastRenderAt=now
+    local label=telemetry.statusLabel
+    if not label or not label.Parent then return end
+    if not enabled.AntiFarm then
+        label.Text="ANTI FARM: OFF  |  Enable to monitor real HP loss and attack signals"
+        return
+    end
+    local char=player.Character
+    local hum=char and char:FindFirstChildOfClass("Humanoid")
+    local hp=hum and math.floor(hum.Health*10+0.5)/10 or 0
+    local maxHp=hum and math.floor(hum.MaxHealth*10+0.5)/10 or 0
+    label.Text=("ANTI FARM: HP %s/%s | HITS %d | NEARBY SWINGS %d | POSSIBLE BLOCKS %d %s")
+        :format(tostring(hp),tostring(maxHp),v3Rescue.hits,
+            telemetry.nearbySwings,telemetry.possibleBlocks,
+            enabled.AutoBlock and "| AUTO BLOCK ON" or "| AUTO BLOCK OFF")
+end
 local function farmSampleNearby(now)
-    if not enabled.AntiFarm or now-farmNearSampleAt < 0.08 then return end
+    -- Nearby snapshots are refreshed quickly even while Auto Block is active;
+    -- HP confirmation is handled independently by HealthChanged events.
+    local interval=enabled.AutoBlock and 0.025 or 0.045
+    if not enabled.AntiFarm or now-farmNearSampleAt < interval then return end
     farmNearSampleAt=now
     local own=player.Character
     local root=own and own:FindFirstChild("HumanoidRootPart")
@@ -2305,8 +2416,11 @@ local function farmLooksLikeStrike(track)
         or p==Enum.AnimationPriority.Action2
         or p==Enum.AnimationPriority.Action3
         or p==Enum.AnimationPriority.Action4
+    -- An animation's Length may be 0 at the moment AnimationPlayed fires.
+    -- Keep that initial event; still require recent proximity + HP damage
+    -- before treating the candidate as a confirmed attacker.
     return action and track.Looped==false
-        and track.Length>0.10 and track.Length<=2.0
+        and (track.Length==0 or (track.Length>0.10 and track.Length<=2.0))
 end
 local function farmNearestVerifiedStriker(now,root)
     if not root then return end
@@ -2400,6 +2514,9 @@ local function farmRecordHit(now,char,hum,oldHealth,currentHealth)
     v3Rescue.hits=v3Rescue.hits+1
     v3Rescue.lastHit=now
     v3Rescue.hitAnchor=v3Rescue.safe or char:GetPivot()
+    -- HP loss is confirmed even if Auto Block is running; the block toggle
+    -- never short-circuits this damage recorder.
+    V3Defense.FarmTelemetry.render(true)
     local _,_,root=characterParts()
     local target=farmTaggedAttacker(char,hum) or farmNearestVerifiedStriker(now,root)
     v3Rescue.lastAttacker=target
@@ -2409,24 +2526,36 @@ local function farmRecordHit(now,char,hum,oldHealth,currentHealth)
     else
         local hitIndex=v3Rescue.hits
         v3SetStatus("HIT #"..hitIndex.." / checking delayed attacker signal")
-        -- AnimationPlayed and creator tags can replicate AFTER HealthChanged.
-        -- Retry briefly, but never choose just the closest player.
+        -- Tags and combat animations may arrive just AFTER the HP event.
+        -- Start first follow-up at 30ms, not 120ms. Allow each confirmed
+        -- hit its own bounded check so a second hit won't cancel the first.
+        local telemetry=V3Defense.FarmTelemetry
+        if telemetry.pending>=6 then
+            v3SetStatus("HIT #"..hitIndex.." / attribution queue full")
+            return
+        end
+        telemetry.pending=telemetry.pending+1
         task.spawn(function()
-            for _,delaySeconds in ipairs({0.12,0.23,0.25}) do
+            local confirmed=nil
+            for _,delaySeconds in ipairs({0.03,0.04,0.06,0.08,0.12,0.16}) do
                 task.wait(delaySeconds)
                 if not alive or not enabled.AntiFarm or player.Character~=char
-                    or v3Rescue.hits~=hitIndex then return end
+                    or hum.Health<=0 then break end
                 local _,_,liveRoot=characterParts()
-                local confirmed=farmTaggedAttacker(char,hum)
+                confirmed=farmTaggedAttacker(char,hum)
                     or farmNearestVerifiedStriker(os.clock(),liveRoot)
                 if confirmed then
                     v3Rescue.lastAttacker=confirmed
-                    v3SetStatus("HIT #"..hitIndex.." / @"..confirmed.Name.." confirmed late")
+                    if v3Rescue.hits==hitIndex then
+                        v3SetStatus("HIT #"..hitIndex.." / @"..confirmed.Name.." confirmed")
+                    end
                     farmCounterAttacker(confirmed,now)
-                    return
+                    break
                 end
             end
-            if alive and enabled.AntiFarm and v3Rescue.hits==hitIndex then
+            telemetry.pending=math.max(0,telemetry.pending-1)
+            if not confirmed and alive and enabled.AntiFarm
+                and player.Character==char and v3Rescue.hits==hitIndex then
                 v3SetStatus("HIT #"..hitIndex.." / attacker unknown (no counter)")
             end
         end)
@@ -2444,7 +2573,35 @@ local function farmWatchPlayer(other)
         local animator=hum:FindFirstChildOfClass("Animator") or hum:WaitForChild("Animator",5)
         if not animator or other.Character~=char then return end
         list[#list+1]=animator.AnimationPlayed:Connect(function(track)
-            if farmLooksLikeStrike(track) then farmStrikeHistory[other]=os.clock() end
+            if not enabled.AntiFarm or not farmLooksLikeStrike(track) then return end
+            local now=os.clock()
+            farmStrikeHistory[other]=now
+            -- Take the proximity snapshot at swing START, before knockback
+            -- separates the players. Don't turn a swing into a confirmed hit.
+            local ownChar=player.Character
+            local ownRoot=ownChar and ownChar:FindFirstChild("HumanoidRootPart")
+            local theirRoot=other.Character and other.Character:FindFirstChild("HumanoidRootPart")
+            if not ownRoot or not theirRoot then return end
+            local distance=(theirRoot.Position-ownRoot.Position).Magnitude
+            if distance>23 then return end
+            farmNearbyHistory[other]={at=now,distance=distance}
+            local telemetry=V3Defense.FarmTelemetry
+            telemetry.nearbySwings=telemetry.nearbySwings+1
+            telemetry.lastSwingAt=now
+            if enabled.AutoBlock and distance<=18 then
+                local hitBefore=v3Rescue.hits
+                task.delay(0.13,function()
+                    if not alive or not enabled.AntiFarm or not enabled.AutoBlock
+                        or player.Character~=ownChar then return end
+                    if v3Rescue.hits==hitBefore then
+                        -- A nearby animation with no HP damage is only a
+                        -- possible blocked attack, not proof of a hit.
+                        telemetry.possibleBlocks=telemetry.possibleBlocks+1
+                        telemetry.render(true)
+                    end
+                end)
+            end
+            telemetry.render(false)
         end)
     end
     local charConnection=other.CharacterAdded:Connect(bindChar)
@@ -2467,6 +2624,7 @@ local v3RecoveryRunning = false
 local function stopV3Recovery()
     v3RecoveryRunning = false
     farmStopWatchers()
+    V3Defense.FarmTelemetry.render(true)
     stopFeatureConnections("V3Recovery")
     stopFeatureConnections("V3RecoveryCharacter")
     v3ResetRecovery()
@@ -2478,6 +2636,9 @@ local function startV3Recovery()
     local function bindCharacter(char)
         stopFeatureConnections("V3RecoveryCharacter")
         v3ResetRecovery()
+        -- New character: no late previous-life attacker callbacks should
+        -- be considered a live hit, even when Auto Block is ON.
+        V3Defense.FarmTelemetry.render(true)
         local hum=char:FindFirstChildOfClass("Humanoid") or char:WaitForChild("Humanoid",8)
         if not alive or not hum then return end
         local previous=hum.Health
@@ -2494,7 +2655,10 @@ local function startV3Recovery()
             sample(hum.Health)
         end)
         featureLink("V3RecoveryCharacter",RunService.Heartbeat,function()
-            if enabled.AntiFarm then sample(hum.Health) end
+            if enabled.AntiFarm then
+                sample(hum.Health)
+                V3Defense.FarmTelemetry.render(false)
+            end
         end)
     end
     featureLink("V3Recovery",player.CharacterAdded,function(char)
@@ -3475,7 +3639,7 @@ switch(pages.Defense, "Anti Grab", "AntiGrab", function(on)
     else
         allConnections.grabReliability.stop()
     end
-end, "Detects incoming grab events and restraint; bounded escape attempts")
+end, "Saves your pre-grab spot and checks for delayed teleports after release")
 allConnections.grabReliability.statusLabel=note(pages.Defense,"ANTI GRAB: OFF | triggers 0 | requests 0")
 switch(pages.Defense, "Anti Ragdoll (8 health drops)", "AntiRagdoll", function(on)
     if on then startAntiRagdoll() else stopAntiRagdoll() end
@@ -3505,7 +3669,10 @@ note(pages.Defense,"V3 sky hop: ground camera stays at your position, not in the
 section(pages.Protection,"V3 Recovery Systems")
 switch(pages.Protection,"Anti Farm / V3-style","AntiFarm",function()
     V3Defense.refreshRecovery()
-end,"Counts real HP loss, identifies verified attacker, sends bounded counter request")
+    V3Defense.FarmTelemetry.render(true)
+end,"Immediate HP events + fast attacker checks, including when Auto Block is ON")
+V3Defense.FarmTelemetry.statusLabel=note(pages.Protection,
+    "ANTI FARM: OFF  |  Enable to monitor real HP loss and attack signals")
 switch(pages.Protection,"Anti TP / V3-style","AntiTP",function()
     V3Defense.refreshRecovery()
 end,"Return from abrupt forced snaps; avoids normal walking")
@@ -3517,7 +3684,7 @@ switch(pages.Protection,"Death TP / save position","DeathTP",function(on)
 end,"Save a safe grounded checkpoint and return there after respawn")
 V3Defense.DeathTP.statusLabel=note(pages.Protection,"DEATH TP: OFF | returns 0")
 V3Defense.v3StatusLabel=note(pages.Protection,"DEFENSE: OFF  |  returns 0")
-note(pages.Protection,"Anti Farm V3-style: watches real HP drops, attacker tags and nearby strike history; briefly checks for delayed hit attribution. An unknown attacker is never guessed.")
+note(pages.Protection,"Anti Farm uses immediate HP signals plus 30ms first recheck; it stays active alongside Auto Block. Nearby swings with unchanged HP are POSSIBLE blocks only, not proven hits. No attacker is guessed.")
 note(pages.Protection,"Anti TP / Anti Void use fresh grounded checkpoints. Death TP saves a checkpoint and requests a return AFTER respawn; it cannot prevent death or bypass server corrections.")
 
 
