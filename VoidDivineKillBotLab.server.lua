@@ -151,6 +151,7 @@ local function runBot(user, entry)
     local nextPoint = nil
     local lastReport = -math.huge
     local lastDodgeAt = -math.huge
+    local bossEnraged = false
     local lastActivity = os.clock()
     local token = entry
     while active[user] == token and entry.alive and botHum.Health > 0 do
@@ -158,6 +159,17 @@ local function runBot(user, entry)
         local char = user.Character
         local theirRoot, theirHum = rootAndHum(char)
         local cfg = MODES[entry.mode] or MODES.Chase
+        if entry.mode=="Boss" and not bossEnraged
+            and botHum.Health>0 and botHum.Health<=botHum.MaxHealth*0.50 then
+            bossEnraged=true
+            botHum.WalkSpeed=math.min(cfg.speed+5,24)
+            local glow=entry.model:FindFirstChild("BotOutline")
+            if glow then
+                glow.OutlineColor=Color3.fromRGB(255,70,135)
+                glow.FillColor=Color3.fromRGB(255,50,100)
+            end
+            reply(user,"phase","BOSS PHASE 2 / ENRAGED")
+        end
 
         if not theirRoot or not theirHum then
             if active[user] == entry then
@@ -242,7 +254,17 @@ local function runBot(user, entry)
         end
         task.wait(0.25)
     end
-    if active[user] == token then cleanup(user) end
+    if active[user] == token then
+        -- Some rigs can reach 0 HP before Died is delivered.
+        -- Report victory exactly once regardless of callback timing.
+        if botHum.Health<=0 and not entry.resultReported then
+            entry.resultReported=true
+            statsFor(user).wins += 1
+            reply(user,"result","VICTORY! "..entry.mode.." bot defeated")
+            sendTelemetry(user,entry)
+        end
+        cleanup(user)
+    end
 end
 
 local function startBot(user, mode)
@@ -276,7 +298,8 @@ local function startBot(user, mode)
         alive=true,startedAt=os.clock(),hitsTaken=0}
     active[user]=entry
     botHum.Died:Connect(function()
-        if active[user]==entry then
+        if active[user]==entry and not entry.resultReported then
+            entry.resultReported=true
             statsFor(user).wins += 1
             reply(user,"result","VICTORY! "..mode.." bot defeated")
             sendTelemetry(user,entry)
