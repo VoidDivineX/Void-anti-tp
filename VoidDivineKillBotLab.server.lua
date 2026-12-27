@@ -16,6 +16,9 @@ local MODES = {
     Chase = {health=120, speed=15, damage=0, gap=1.00, reach=0},
     Duel = {health=160, speed=17, damage=9, gap=1.1, reach=4.4},
     Tank = {health=350, speed=12, damage=13, gap=1.6, reach=4.4},
+    Dodger = {health=135, speed=19, damage=7, gap=1.0, reach=4.0},
+    Boss = {health=560, speed=15, damage=17, gap=1.45, reach=5.0},
+    Survival = {health=420, speed=18, damage=8, gap=1.35, reach=4.2},
 }
 local MAX_CHASE_RANGE = 95
 local IDLE_DESPAWN_SECONDS = 120
@@ -35,6 +38,7 @@ if not folder then
     folder.Parent = workspace
 end
 local active = {}
+local career = setmetatable({}, {__mode="k"})
 local generations = setmetatable({}, {__mode = "k"})
 local lastCommand = setmetatable({}, {__mode="k"})
 
@@ -46,8 +50,35 @@ end
 
 local function reply(user, kind, message)
     if user.Parent == Players then
-        remote:FireClient(user, kind, tostring(message))
+        remote:FireClient(user, kind, message)
     end
+end
+
+local function statsFor(user)
+    local stats = career[user]
+    if not stats then
+        stats = {wins=0, losses=0, survived=0}
+        career[user]=stats
+    end
+    return stats
+end
+
+local function sendTelemetry(user, entry)
+    if not entry or not entry.model then return end
+    local hum = entry.model:FindFirstChildOfClass("Humanoid")
+    local stats=statsFor(user)
+    reply(user,"telemetry",{
+        mode=entry.mode,
+        elapsed=math.floor(os.clock()-(entry.startedAt or os.clock())),
+        remaining=entry.mode=="Survival"
+            and math.max(0,math.ceil(60-(os.clock()-entry.startedAt))) or 0,
+        hp=hum and math.floor(math.max(0,hum.Health)) or 0,
+        maxhp=hum and math.floor(hum.MaxHealth) or 0,
+        hitsTaken=entry.hitsTaken or 0,
+        wins=stats.wins,
+        losses=stats.losses,
+        survived=stats.survived,
+    })
 end
 
 local function rootAndHum(model)
@@ -119,6 +150,7 @@ local function runBot(user, entry)
     local lastPath = -math.huge
     local nextPoint = nil
     local lastReport = -math.huge
+    local lastDodgeAt = -math.huge
     local lastActivity = os.clock()
     local token = entry
     while active[user] == token and entry.alive and botHum.Health > 0 do
@@ -127,12 +159,34 @@ local function runBot(user, entry)
         local theirRoot, theirHum = rootAndHum(char)
         local cfg = MODES[entry.mode] or MODES.Chase
 
+        if not theirRoot or not theirHum then
+            if active[user] == entry then
+                statsFor(user).losses += 1
+                reply(user,"result","ROUND LOST / tester respawned or eliminated")
+                sendTelemetry(user,entry)
+            end
+            break
+        end
+        if entry.mode=="Survival" and now-entry.startedAt>=60 then
+            statsFor(user).survived += 1
+            reply(user,"result","SURVIVAL CLEAR / 60 seconds!")
+            sendTelemetry(user,entry)
+            break
+        end
         if theirRoot and theirHum then
             local delta = theirRoot.Position - botRoot.Position
             local distance = delta.Magnitude
             if distance < MAX_CHASE_RANGE then
                 lastActivity = now
-                if distance > 4 then
+                if entry.mode=="Dodger" and distance<=14
+                    and now-lastDodgeAt>=0.9 then
+                    lastDodgeAt=now
+                    local side = math.random(0,1)==0 and -1 or 1
+                    local horizontal = Vector3.new(-delta.Z,0,delta.X)
+                    if horizontal.Magnitude > 0.01 then
+                        botHum:MoveTo(botRoot.Position+horizontal.Unit*side*7)
+                    end
+                elseif distance > 4 then
                     -- The NPC follows the requesting tester only, never
                     -- other people. Replan occasionally to navigate obstacles.
                     if now-lastPath > 1.0 then
@@ -170,16 +224,17 @@ local function runBot(user, entry)
                     -- only the configured damage/range/cooldown.
                     lastHit = now
                     theirHum:TakeDamage(cfg.damage)
+                    entry.hitsTaken += 1
+                    -- Quiet telemetry (no pop-up spam).
                     reply(user,"hit","Bot attack: -" .. cfg.damage .. " HP")
                 end
             else
                 botHum:MoveTo(entry.origin)
             end
         end
-        if now-lastReport >= 2.0 then
+        if now-lastReport >= 1.0 then
             lastReport = now
-            reply(user,"status",entry.mode.." | Bot HP " ..
-                math.floor(botHum.Health).."/"..math.floor(botHum.MaxHealth))
+            sendTelemetry(user,entry)
         end
         if now-lastActivity >= IDLE_DESPAWN_SECONDS then
             reply(user,"status","Bot stopped (idle timeout)")
@@ -217,15 +272,19 @@ local function startBot(user, mode)
     local pos = root.Position - root.CFrame.LookVector*14
     local targetCFrame = CFrame.new(pos + Vector3.new(0,4,0))
     model:PivotTo(targetCFrame)
-    local entry = {model=model,mode=mode,origin=targetCFrame.Position,alive=true}
+    local entry = {model=model,mode=mode,origin=targetCFrame.Position,
+        alive=true,startedAt=os.clock(),hitsTaken=0}
     active[user]=entry
     botHum.Died:Connect(function()
         if active[user]==entry then
-            reply(user,"status","Kill Bot defeated! Spawn again to retry.")
+            statsFor(user).wins += 1
+            reply(user,"result","VICTORY! "..mode.." bot defeated")
+            sendTelemetry(user,entry)
             cleanup(user)
         end
     end)
     reply(user,"status","Spawned "..mode.." Kill Bot. It targets ONLY you.")
+    sendTelemetry(user,entry)
     task.spawn(runBot,user,entry)
 end
 
@@ -242,6 +301,7 @@ remote.OnServerEvent:Connect(function(user, command, mode)
         reply(user,"status","Kill Bot stopped")
     elseif command=="status" then
         local entry=active[user]
+        if entry then sendTelemetry(user,entry) end
         reply(user,"status",entry and ("Active: "..entry.mode) or "No bot active")
     end
 end)
@@ -250,5 +310,6 @@ Players.PlayerRemoving:Connect(function(user)
     cleanup(user)
     lastCommand[user]=nil
     generations[user]=nil
+    career[user]=nil
 end)
 print("[VoidDivine V1] Kill Bot Studio test lab ready")
