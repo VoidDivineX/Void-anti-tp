@@ -1,7 +1,7 @@
 -- VoidHub V3G29: God Mode Shift Lock facing + camera/Force; Command Me .kill requests 10000 CPS with native engine limits; G23 Follow/Aura bridges retained.
 -- Official loader URL and all V2 functions are preserved.
 -- This is client-side obfuscation, not irreversible encryption.
-print("[VOID HUB V3G29] FRESH SOURCE LOADED / VoidHubV3_Test.lua")
+print("[VOID HUB V3 R11] FRESH SOURCE LOADED / VoidHubV3")
 
 -- Compatibility-only HTTP reader used for V3 GUI and auxiliary modules.
 -- Prefer a supported request API; keep game:HttpGet for other environments.
@@ -439,7 +439,7 @@ if type(_env)=="table" then
     -- forcing a full 1.49 MB decode and patch pass on EVERY re-execution.
     -- Command Me has been retired, so old Follow/Aura bridge flags must
     -- no longer invalidate the current core's cache.
-    local currentRevision="V3R10_DISABLE_AURAS_HITBOX_20261227"
+    local currentRevision="V3R11_VALIDATED_AURA_HITBOX_20261227"
     if priorRevision~=currentRevision then
         _env.__VOIDHUB_V2_V314_COMPILED=nil
         _env.__VOIDHUB_V2_BUILD_CACHE=nil
@@ -4345,7 +4345,7 @@ if type(_fn)~="function" then
 end
 if type(_env)=="table" then
     _env.__VOIDHUB_V2_V314_COMPILED=_fn
-    _env.__VOIDHUB_V2_COMPILER_REVISION="V3R10_DISABLE_AURAS_HITBOX_20261227"
+    _env.__VOIDHUB_V2_COMPILER_REVISION="V3R11_VALIDATED_AURA_HITBOX_20261227"
     _env.__VOIDHUB_V3_LAST_RECOVERY_STAGE=_v3RecoveredFrom
     print("[VOID HUB V3 R5] Core compiled; GUI installer starting"..(_v3RecoveredFrom and " (recovered)" or ""))
 end
