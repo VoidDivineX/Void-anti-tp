@@ -8932,6 +8932,38 @@ else
             end
         end
     end
+    -- V392: a few text patches can leave one unmatched top-level 'end'.
+    -- Only remove the compiler-identified standalone line, and only if
+    -- recompiling the COMPLETE resulting body succeeds.
+    if type(_compiled)~="function" then
+        local msg=tostring(_compileErr)
+        local badLine=tonumber(string.match(msg,":(%d+):"))
+        if badLine and string.find(msg,"Expected <eof>",1,true)
+            and string.find(msg,"got 'end'",1,true) then
+            local lines={}
+            for line in string.gmatch(_body.."\n","(.-)\n") do
+                lines[#lines+1]=line
+            end
+            if lines[badLine]
+                and string.match(lines[badLine],"^%s*end%s*$") then
+                table.remove(lines,badLine)
+                local candidate=table.concat(lines,"\n")
+                local fixed,why=loadstring(candidate)
+                if type(fixed)=="function" then
+                    _body=candidate
+                    _compiled=fixed
+                    _compileErr=nil
+                    warn("[VOID HUB V392] Verified syntax repair: extra end at expanded line "
+                        ..tostring(badLine))
+                else
+                    warn("[VOID HUB V392] No automatic change: "..tostring(why))
+                end
+            else
+                warn("[VOID HUB V392] Compiler line is not a standalone end: "
+                    ..tostring(badLine))
+            end
+        end
+    end
     if type(_compiled)=="function"
         and type(_v2CoreCache)=="table" then
         _v2CoreCache.finalBody=_body
