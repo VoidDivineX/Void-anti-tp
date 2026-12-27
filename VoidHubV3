@@ -439,7 +439,7 @@ if type(_env)=="table" then
     -- forcing a full 1.49 MB decode and patch pass on EVERY re-execution.
     -- Command Me has been retired, so old Follow/Aura bridge flags must
     -- no longer invalidate the current core's cache.
-    local currentRevision="V3R8_PRO_STABILITY_20261222"
+    local currentRevision="V3R9_NO_AURAS_HITBOX_20261227"
     if priorRevision~=currentRevision then
         _env.__VOIDHUB_V2_V314_COMPILED=nil
         _env.__VOIDHUB_V2_BUILD_CACHE=nil
@@ -4209,6 +4209,72 @@ end
     end
 end
 
+-- V3 R9: remove Kill Aura and Player Hitboxes from the final GUI/core.
+-- Only native attack modules and their menu entries are removed.
+do
+    local finalBodyRemoval=[==============[
+-- V3 R9: remove both PC/mobile Kill Aura modes and Player Hitboxes
+-- before the final GUI body is compiled. Preserve unrelated features.
+do
+    local function stripSection(startMark, stopMark, label)
+        local a=string.find(_body,startMark,1,true)
+        local b=a and string.find(_body,stopMark,a+#startMark,true)
+        if not a or not b or string.find(_body,startMark,a+#startMark,true) then
+            warn("[VOID HUB V3 R9] Cannot safely remove "..label.."; signature changed")
+            return
+        end
+        _body=string.sub(_body,1,a-1)
+            .."-- VOID HUB V3 R9: "..label.." removed\n\n"
+            ..string.sub(_body,b)
+        print("[VOID HUB V3 R9] Removed "..label)
+    end
+    -- This removes the whole standalone Hitboxes module, not the
+    -- hit detection needed by the user's defensive tools.
+    stripSection(
+        "-- ATTACK: PLAYER HITBOXES (V137) - SINGLE TOGGLE / RANGE",
+        "-- V136 / CLEAN LAYOUT AND NAVIGATION",
+        "Player Hitboxes")
+    -- The same native card includes both regular/mobile Kill Aura and PC Aura.
+    stripSection(
+        "-- ATTACK: KILL AURA (360 SCAN / OPTIONAL PC AURA / NO AVATAR TURN)",
+        "-- V2 FORCEFIELD V119:",
+        "PC and Mobile Kill Aura")
+    local function replaceOnce(old,new)
+        local a,b=string.find(_body,old,1,true)
+        if a and not string.find(_body,old,b+1,true) then
+            _body=string.sub(_body,1,a-1)..new..string.sub(_body,b+1)
+        end
+    end
+    -- Do not leave dead combat cards, navigation labels or empty slots.
+    replaceOnce('{"HITBOX", 75}', '{"ANIMATIONS", 75}')
+    replaceOnce("01    HITBOXES & ANIMATIONS", "01    ANIMATIONS")
+    replaceOnce('y = y + place(p, "AttackKillAuraTest", nil, 0, y) + 16', "")
+    replaceOnce('y = y + place(p, "AttackPlayerHitboxes", nil, 0, y) + 16', "")
+end
+]==============]
+    -- The first packed layer builds a second packed layer. Install the
+    -- removal after its existing patches, immediately before final compile.
+    local intermediateInstaller =
+        "do\n"
+        .."    local mark='local _compiled, _compileErr\\nif type(_v2CoreCache)==\"table\"'\n"
+        .."    local at=string.find(_source,mark,1,true)\n"
+        .."    if at and not string.find(_source,mark,at+#mark,true) then\n"
+        .."        _source=string.sub(_source,1,at-1).."
+        ..string.format("%q",finalBodyRemoval)
+        .."..'\\n'..string.sub(_source,at)\n"
+        .."    else warn('[VOID HUB V3 R9] Final GUI compiler anchor not found') end\n"
+        .."end\n"
+    local marker='local _fn,_err\nif type(_cacheEntry)=="table"'
+    local at=string.find(_source,marker,1,true)
+    if at and not string.find(_source,marker,at+#marker,true) then
+        _source=string.sub(_source,1,at-1)..intermediateInstaller
+            ..string.sub(_source,at)
+        print("[VOID HUB V3 R9] Combat feature removal staged")
+    else
+        warn("[VOID HUB V3 R9] Packed GUI compiler anchor not found")
+    end
+end
+
 -- V3 R4: recover from malformed generated installer strings on executors.
 -- Use the latest intact source stage; never execute a failed compilation.
 local _fn,_err=loadstring(_source)
@@ -4234,7 +4300,7 @@ if type(_fn)~="function" then
 end
 if type(_env)=="table" then
     _env.__VOIDHUB_V2_V314_COMPILED=_fn
-    _env.__VOIDHUB_V2_COMPILER_REVISION="V3R8_PRO_STABILITY_20261222"
+    _env.__VOIDHUB_V2_COMPILER_REVISION="V3R9_NO_AURAS_HITBOX_20261227"
     _env.__VOIDHUB_V3_LAST_RECOVERY_STAGE=_v3RecoveredFrom
     print("[VOID HUB V3 R5] Core compiled; GUI installer starting"..(_v3RecoveredFrom and " (recovered)" or ""))
 end
