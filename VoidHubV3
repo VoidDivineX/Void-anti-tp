@@ -4217,6 +4217,43 @@ do
 -- nested Lua block delimiters (the R9 cut caused an extra 'end').
 -- This prevents BOTH PC/mobile Kill Aura and Player Hitboxes from starting.
 do
+    -- V3 R11: never publish a text-patched core unless the COMPLETE body compiles.
+    local function commitIfValid(label,candidate)
+        local fn,why=loadstring(candidate)
+        if type(fn)~="function" then
+            warn("[VOID HUB V3 R11] "..label.." rejected; original section preserved: "
+                ..tostring(why))
+            return false
+        end
+        _body=candidate
+        return true
+    end
+    -- Recover only a compiler-identified stray 'end', and only if the
+    -- result compiles. Never blindly remove block delimiters.
+    do
+        local fn,why=loadstring(_body)
+        local message=tostring(why)
+        if not fn and string.find(message,"Expected <eof>",1,true)
+            and string.find(message,"got 'end'",1,true) then
+            local lineNo=tonumber(string.match(message,":(%d+):"))
+            if lineNo then
+                local lines={}
+                for line in string.gmatch(_body.."\n","(.-)\n") do
+                    lines[#lines+1]=line
+                end
+                local suspect=lines[lineNo]
+                if suspect and (string.match(suspect,"^%s*end%s*$")
+                    or string.match(suspect,"^%s*end%s*%-%-")) then
+                    table.remove(lines,lineNo)
+                    if commitIfValid("single-end recovery",
+                        table.concat(lines,"\n")) then
+                        print("[VOID HUB V3 R11] Repaired unexpected end at expanded line "
+                            ..lineNo)
+                    end
+                end
+            end
+        end
+    end
     local function disableModule(startMark, stopMark, label)
         local first=string.find(_body,startMark,1,true)
         local last=first and string.find(_body,stopMark,first+#startMark,true)
@@ -4228,12 +4265,14 @@ do
         end
         -- Preserve all internal syntax, including nested ends.
         -- The module is skipped and its card is never created.
-        _body=string.sub(_body,1,first-1)
-            .."if false then -- V3 R10 disabled: "..label.."\n"
+        local candidate=string.sub(_body,1,first-1)
+            .."if false then -- V3 R11 disabled: "..label.."\n"
             ..string.sub(_body,first,last-1)
-            .."\nend -- V3 R10 disabled module\n"
+            .."\nend -- V3 R11 disabled module\n"
             ..string.sub(_body,last)
-        print("[VOID HUB V3 R10] Disabled "..label)
+        if commitIfValid(label,candidate) then
+            print("[VOID HUB V3 R11] Disabled "..label)
+        end
     end
     disableModule(
         "-- ATTACK: PLAYER HITBOXES (V137) - SINGLE TOGGLE / RANGE",
@@ -4246,7 +4285,8 @@ do
     local function replaceOnce(old,new)
         local a,b=string.find(_body,old,1,true)
         if a and not string.find(_body,old,b+1,true) then
-            _body=string.sub(_body,1,a-1)..new..string.sub(_body,b+1)
+            commitIfValid("menu item",string.sub(_body,1,a-1)
+                ..new..string.sub(_body,b+1))
         end
     end
     -- Hide the disabled features and their navigation entries.
@@ -4254,8 +4294,7 @@ do
     replaceOnce("01    HITBOXES & ANIMATIONS", "01    ANIMATIONS")
     replaceOnce('y = y + place(p, "AttackKillAuraTest", nil, 0, y) + 16', "")
     replaceOnce('y = y + place(p, "AttackPlayerHitboxes", nil, 0, y) + 16', "")
-    -- Refuse to keep a malformed replacement of otherwise working core.
-    -- If a different late-stage patch collides, preserve the prior valid source.
+    -- Every module/menu change is now compile-checked before it is retained.
 end
 ]==============]
     -- The first packed layer builds a second packed layer. Install the
