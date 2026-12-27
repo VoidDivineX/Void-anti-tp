@@ -1632,14 +1632,8 @@ do
             state.link:Disconnect()
             state.link = nil
         end
-        -- Do not leave a self-imposed speed override on a live character.
-        local h = state.humanoid
-        if h and h.Parent and state.lastSuppressed
-            and h.WalkSpeed == state.baseline then
-            pcall(function()
-                h.WalkSpeed = state.lastSuppressed
-            end)
-        end
+        -- Stop overriding speed immediately. Let the game's next native
+        -- speed update decide the new value; do not force a stale zero speed.
         state.humanoid = nil
         state.lastSuppressed = nil
     end
