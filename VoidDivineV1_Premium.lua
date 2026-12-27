@@ -259,6 +259,9 @@ else
     savedConfig.headUIEnabled = true
 end
 savedConfig.gymbanEnabled = savedConfig.gymbanEnabled == true
+savedConfig.movementTarget = type(savedConfig.movementTarget)=="string"
+    and savedConfig.movementTarget:sub(1,60) or ""
+savedConfig.walkSpeed = math.clamp(math.floor(tonumber(savedConfig.walkSpeed) or 16),16,30)
 local windowScale = math.clamp(tonumber(savedConfig.windowScale) or 1.0, 0.72, 1.28)
 local activeTab = ({Dashboard=true,Freeze=true,Defense=true,Protection=true,Requests=true,Movement=true,Bring=true,Announcements=true,Settings=true})[savedConfig.activeTab]
     and savedConfig.activeTab or "Dashboard"
@@ -272,6 +275,9 @@ local enabled = {
     AntiRagdoll = false,
     AutoBlock = false,
     TPWalk = false,
+    WalkSpeed = false,
+    Follow = false,
+    Orbit = false,
     NoSlow = false,
     GodMode = false,
     AntiFarm = false,
@@ -327,6 +333,8 @@ saveSettings = function()
     local snapshot = {
         version = 5, enabled = flags, safeInput = safeInput,
         announcementMessage = announcementMessage, bringTarget = savedConfig.bringTarget,
+        movementTarget = savedConfig.movementTarget,
+        walkSpeed = savedConfig.walkSpeed,
         favoriteOfferSeen = savedConfig.favoriteOfferSeen == true,
         headUIEnabled = savedConfig.headUIEnabled,
         headUIPreferenceSet = savedConfig.headUIPreferenceSet == true,
@@ -1597,6 +1605,8 @@ local function startTPWalk()
     if not alive or not enabled.TPWalk then return end
     tpWalkConnection = RunService.Heartbeat:Connect(function(deltaTime)
         if not alive or not enabled.TPWalk then return end
+        -- Follow / Orbit manage their own position and must not stack TP Walk.
+        if enabled.Follow or enabled.Orbit then return end
         -- Do not conflict with 8-hit classroom recovery or incoming-grab returns.
         if ragdollTrip or grabWasActive or os.clock() < grabReturnUntil
             or V3Defense.phase == "sky" or os.clock() < V3Defense.recoveryUntil
@@ -1656,8 +1666,13 @@ do
             end
             if hum ~= state.humanoid then
                 state.humanoid = hum
-                state.baseline = math.max(16, hum.WalkSpeed)
+                state.baseline = enabled.WalkSpeed and savedConfig.walkSpeed
+                    or math.max(16, hum.WalkSpeed)
                 state.lastSuppressed = nil
+            end
+            if enabled.WalkSpeed then
+                -- Walk Speed control always wins; its ceiling is exactly 30.
+                state.baseline = savedConfig.walkSpeed
             end
             if hum.Sit or hum.SeatPart or hum.PlatformStand or root.Anchored
                 or ragdollTrip or grabWasActive or now < grabReturnUntil
@@ -1669,7 +1684,7 @@ do
             end
             local speed = hum.WalkSpeed
             -- Respect changes to legitimate faster movement settings.
-            if speed > state.baseline then
+            if speed > state.baseline and not enabled.WalkSpeed then
                 state.baseline = speed
                 state.lastSuppressed = nil
             elseif speed < state.baseline then
@@ -1691,6 +1706,206 @@ do
     end
     function V3Defense.NoSlow.shutdown()
         stop()
+    end
+end
+
+-- V3-inspired Movement: 4-stud rigid Follow, horizontal Orbit and WalkSpeed.
+-- RenderStepped controls only the local avatar. All systems are reversible.
+-- They do not grant authority to move another player on the server.
+do
+    local Move = {mode=nil, connection=nil, target=nil, targetStatus="IDLE",
+        nextScan=0, orbitAngle=0, lastPaint=0,
+        speedLink=nil, speedHumanoid=nil, originalSpeed=nil,
+        lastAppliedSpeed=nil, speedLastAt=0}
+    V3Defense.Movement = Move
+
+    function Move.isActive()
+        return (enabled.Follow or enabled.Orbit) and Move.connection~=nil
+    end
+    function Move.status(message)
+        Move.targetStatus=message
+        if Move.statusLabel and Move.statusLabel.Parent then
+            Move.statusLabel.Text="MOVEMENT: "..message
+        end
+    end
+    function Move.resolvePlayer()
+        local query=tostring(savedConfig.movementTarget or "")
+            :match("^%s*(.-)%s*$"):gsub("^@",""):lower()
+        if query=="" or query=="all" then
+            return nil,"Enter one target player (not ALL)"
+        end
+        local exact,matching={},{}
+        for _,candidate in ipairs(Players:GetPlayers()) do
+            if candidate~=player then
+                local user=candidate.Name:lower()
+                local display=candidate.DisplayName:lower()
+                if user==query or display==query then
+                    exact[#exact+1]=candidate
+                elseif user:find(query,1,true) or display:find(query,1,true) then
+                    matching[#matching+1]=candidate
+                end
+            end
+        end
+        local list=(#exact>0) and exact or matching
+        if #list==0 then return nil,"Player not found: "..query end
+        if #list>1 then return nil,"Several matches: use full username" end
+        return list[1]
+    end
+    local function stopMotion()
+        if Move.connection then Move.connection:Disconnect(); Move.connection=nil end
+        Move.mode=nil
+        Move.target=nil
+        Move.status("IDLE / movement stopped")
+    end
+    local function beginMotion(mode)
+        if not alive or not enabled[mode] then return end
+        stopMotion()
+        Move.mode=mode
+        Move.nextScan=0
+        Move.orbitAngle=0
+        Move.lastPaint=0
+        Move.status(mode:upper().." / looking for player")
+        Move.connection=RunService.RenderStepped:Connect(function(dt)
+            if not alive or Move.mode~=mode or not enabled[mode] then return end
+            local t=os.clock()
+            if t>=Move.nextScan then
+                Move.nextScan=t+0.30
+                local nextPlayer,reason=Move.resolvePlayer()
+                if nextPlayer~=Move.target then
+                    Move.target=nextPlayer
+                    if nextPlayer then
+                        local char=player.Character
+                        local myRoot=char and char:FindFirstChild("HumanoidRootPart")
+                        local otherRoot=nextPlayer.Character
+                            and nextPlayer.Character:FindFirstChild("HumanoidRootPart")
+                        if myRoot and otherRoot then
+                            local off=myRoot.Position-otherRoot.Position
+                            Move.orbitAngle=math.atan2(off.Z,off.X)
+                        end
+                    end
+                end
+                if not Move.target then Move.status(mode:upper().." / "..tostring(reason)) end
+            end
+            local other=Move.target
+            if not other or other.Parent~=Players then return end
+            local theirChar=other.Character
+            local theirRoot=theirChar and theirChar:FindFirstChild("HumanoidRootPart")
+            local theirHum=theirChar and theirChar:FindFirstChildOfClass("Humanoid")
+            if not theirRoot or not theirHum or theirHum.Health<=0 then
+                if t-Move.lastPaint>1.0 then
+                    Move.lastPaint=t
+                    Move.status(mode:upper().." / target respawning")
+                end
+                return
+            end
+            local char,hum,root=characterParts()
+            if not char or not hum or not root or hum.Health<=0 then return end
+            if root.Anchored or hum.Sit or hum.SeatPart or hum.PlatformStand
+                or ragdollTrip or grabWasActive or t<grabReturnUntil
+                or V3Defense.phase=="sky" or t<V3Defense.recoveryUntil
+                or V3Defense.ActionReturn.isActive()
+                or (enabled.AntiGrab and isHeld(char,hum,root)) then return end
+            local goal
+            if mode=="Follow" then
+                -- V3 FH1: four studs behind target; same target-relative facing.
+                goal=theirRoot.CFrame*CFrame.new(0,0,4)
+            else
+                -- Keep a horizontal circular orbit around the selected player.
+                Move.orbitAngle=(Move.orbitAngle+math.clamp(dt,0,0.06)*1.75)%(math.pi*2)
+                local center=theirRoot.Position
+                local pos=center+Vector3.new(math.cos(Move.orbitAngle)*7,0,
+                    math.sin(Move.orbitAngle)*7)
+                local look=Vector3.new(center.X,pos.Y,center.Z)
+                goal=CFrame.lookAt(pos,look)
+            end
+            if (root.Position-goal.Position).Magnitude>0.03 then
+                pcall(function() char:PivotTo(goal) end)
+            end
+            if t-Move.lastPaint>0.85 then
+                Move.lastPaint=t
+                Move.status(mode:upper().." / @"..other.Name
+                    ..(mode=="Follow" and " / behind 4 studs" or " / radius 7"))
+            end
+        end)
+    end
+    function Move.setMode(mode,on)
+        if on then
+            beginMotion(mode)
+        elseif Move.mode==mode then
+            stopMotion()
+        end
+    end
+    function Move.targetChanged()
+        Move.target=nil
+        Move.nextScan=0
+    end
+    local function stopSpeed()
+        if Move.speedLink then Move.speedLink:Disconnect(); Move.speedLink=nil end
+        local hum=Move.speedHumanoid
+        if hum and hum.Parent and Move.originalSpeed~=nil
+            and Move.lastAppliedSpeed~=nil
+            and math.abs(hum.WalkSpeed-Move.lastAppliedSpeed)<0.05 then
+            pcall(function() hum.WalkSpeed=Move.originalSpeed end)
+        end
+        Move.speedHumanoid=nil
+        Move.originalSpeed=nil
+        Move.lastAppliedSpeed=nil
+        Move.speedLastAt=0
+    end
+    local function applySpeed()
+        local hum=Move.speedHumanoid
+        if not hum or not hum.Parent or not enabled.WalkSpeed then return end
+        local speed=math.clamp(tonumber(savedConfig.walkSpeed) or 16,16,30)
+        if math.abs(hum.WalkSpeed-speed)>0.05 then
+            pcall(function() hum.WalkSpeed=speed end)
+        end
+        Move.lastAppliedSpeed=speed
+    end
+    function Move.setSpeed(on)
+        stopSpeed()
+        -- Rebind No Slow to the new speed floor (or restored normal speed)
+        -- so switching Walk Speed OFF never leaves No Slow pinning 30.
+        if enabled.NoSlow and V3Defense.NoSlow then
+            V3Defense.NoSlow.setEnabled(true)
+        end
+        if not on or not alive then return end
+        Move.speedLink=RunService.Heartbeat:Connect(function()
+            if not alive or not enabled.WalkSpeed then return end
+            local t=os.clock()
+            if t-Move.speedLastAt<0.12 then return end
+            Move.speedLastAt=t
+            local char,hum,root=characterParts()
+            if not char or not hum or not root or hum.Health<=0 then
+                Move.speedHumanoid=nil
+                Move.originalSpeed=nil
+                Move.lastAppliedSpeed=nil
+                return
+            end
+            if hum~=Move.speedHumanoid then
+                Move.speedHumanoid=hum
+                Move.originalSpeed=hum.WalkSpeed
+                Move.lastAppliedSpeed=nil
+            end
+            if hum.Sit or hum.SeatPart or hum.PlatformStand or root.Anchored
+                or ragdollTrip or grabWasActive or t<grabReturnUntil
+                or V3Defense.ActionReturn.isLocked() or V3Defense.phase=="sky"
+                or t<V3Defense.recoveryUntil
+                or (enabled.AntiGrab and isHeld(char,hum,root)) then return end
+            applySpeed()
+        end)
+    end
+    function Move.speedChanged()
+        savedConfig.walkSpeed=math.clamp(
+            math.floor(tonumber(savedConfig.walkSpeed) or 16),16,30)
+        if enabled.WalkSpeed then applySpeed() end
+        -- No Slow must not restore a previous, higher walk-speed setting.
+        if enabled.NoSlow and V3Defense.NoSlow then
+            V3Defense.NoSlow.setEnabled(true)
+        end
+    end
+    function Move.shutdown()
+        stopMotion()
+        stopSpeed()
     end
 end
 
@@ -1929,6 +2144,11 @@ end
 local function v3RecoveryTick(now)
     if now - v3Rescue.lastSample < 0.045 then return end
     v3Rescue.lastSample=now
+    if V3Defense.Movement and V3Defense.Movement.isActive() then
+        -- Follow/Orbit are intentional self moves; don't interpret as a forced TP.
+        v3Rescue.prev=nil
+        return
+    end
     if V3Defense.phase == "sky" or ragdollTrip or grabWasActive
         or V3Defense.ActionReturn.isActive()
         or now <= grabReturnUntil or now < V3Defense.recoveryUntil then
@@ -3006,7 +3226,7 @@ local subtitles = {
     Defense="Anti-Grab, Anti-Ragdoll, Auto Block and God Mode",
     Protection="Anti Farm, Anti TP, Anti Void and Death TP",
     Requests="Carry request protection and Auto Decline",
-    Movement="140 studs/s TP Walk controls",
+    Movement="Follow / Orbit / Walk 16-30 / TP Walk 140",
     Bring="Target player / ALL  •  Bring, Insta, Jail, Locker & Gymban",
     Announcements="Send one announcement using the game's remote",
     Settings="UI scale, keyboard shortcuts, access and unload",
@@ -3117,7 +3337,7 @@ local function note(parent, message)
     return label
 end
 local dashboardActiveLabel
-local TOTAL_CONTROLS = 11
+local TOTAL_CONTROLS = 15
 local function refreshStatus()
     local n = 0
     for _, v in pairs(enabled) do if v then n = n + 1 end end
@@ -3310,6 +3530,97 @@ end, "Declines incoming carry requests when pressure is detected")
 declineStatusLabel = note(pages.Requests, "V3 M3 | Requests 0 | Carries 0 | Prompts 0 | Declined 0 | Locks 0")
 note(pages.Requests, "V3-style: event-triggered decline, overlap handling, short lock recovery. No idle remote spam. Freeze ON may compete with Auto Decline.")
 
+
+do -- Movement tab: V3 Follow and Orbit plus configurable 16-30 Walk Speed.
+    section(pages.Movement, "V3 Player Movement")
+    local targetCard=create("Frame",{Size=UDim2.new(1,0,0,81),
+        BackgroundColor3=C.card,BorderSizePixel=0},pages.Movement)
+    corners(targetCard,10);stroke(targetCard)
+    create("TextLabel",{Position=UDim2.fromOffset(12,6),
+        Size=UDim2.new(1,-24,0,19),BackgroundTransparency=1,
+        Text="TARGET PLAYER  /  FOLLOW OR ORBIT",Font=Enum.Font.GothamBold,
+        TextSize=11,TextColor3=C.muted,TextXAlignment=Enum.TextXAlignment.Left},targetCard)
+    local targetField=create("TextBox",{Position=UDim2.fromOffset(12,31),
+        Size=UDim2.new(1,-24,0,37),BackgroundColor3=C.bg,BorderSizePixel=0,
+        Text=savedConfig.movementTarget,PlaceholderText="Enter username or unique display name",
+        PlaceholderColor3=C.muted,TextColor3=C.text,
+        Font=Enum.Font.Gotham,TextSize=12,ClearTextOnFocus=false},targetCard)
+    corners(targetField,8)
+    create("UIPadding",{PaddingLeft=UDim.new(0,10)},targetField)
+    link(allConnections,targetField:GetPropertyChangedSignal("Text"),function()
+        if not alive then return end
+        savedConfig.movementTarget=targetField.Text:sub(1,60)
+        V3Defense.Movement.targetChanged()
+    end)
+    link(allConnections,targetField.FocusLost,function()
+        if alive then saveSettings() end
+    end)
+
+    switch(pages.Movement,"FOLLOW PLAYER  •  4 STUDS BEHIND","Follow",function(on)
+        if on then
+            enabled.Orbit=false
+            if switchRestore.Orbit then switchRestore.Orbit() end
+        end
+        V3Defense.Movement.setMode("Follow",on)
+    end,"Match the player's rotation every frame; reconnect after respawns")
+    switch(pages.Movement,"ORBIT PLAYER  •  RADIUS 7","Orbit",function(on)
+        if on then
+            enabled.Follow=false
+            if switchRestore.Follow then switchRestore.Follow() end
+        end
+        V3Defense.Movement.setMode("Orbit",on)
+    end,"Move in a horizontal circle around the selected player")
+    V3Defense.Movement.statusLabel=note(pages.Movement,"MOVEMENT: IDLE / select a target")
+    note(pages.Movement,"Follow and Orbit cannot run together. They pause during grabs, outgoing teleport locks and God Mode recovery. The target's respawn is handled automatically.")
+
+    section(pages.Movement,"Walk Speed  /  16-30 MAX")
+    switch(pages.Movement,"WALK SPEED  •  CUSTOM","WalkSpeed",function(on)
+        V3Defense.Movement.setSpeed(on)
+    end,"Adjust normal Humanoid WalkSpeed; always capped at 30")
+    local speedCard=create("Frame",{Size=UDim2.new(1,0,0,81),
+        BackgroundColor3=C.card,BorderSizePixel=0},pages.Movement)
+    corners(speedCard,10);stroke(speedCard)
+    create("TextLabel",{Size=UDim2.new(1,-24,0,19),
+        Position=UDim2.fromOffset(12,5),BackgroundTransparency=1,
+        Text="WALK SPEED  /  MIN 16  •  MAX 30",Font=Enum.Font.GothamBold,
+        TextSize=11,TextColor3=C.muted,TextXAlignment=Enum.TextXAlignment.Left},speedCard)
+    local valueInput=create("TextBox",{Size=UDim2.fromOffset(66,36),
+        Position=UDim2.fromOffset(57,31),BackgroundColor3=C.bg,
+        Text=tostring(savedConfig.walkSpeed),TextColor3=C.text,
+        Font=Enum.Font.GothamBold,TextSize=17,ClearTextOnFocus=false},speedCard)
+    corners(valueInput,7)
+    local speedMinus=create("TextButton",{Size=UDim2.fromOffset(36,36),
+        Position=UDim2.fromOffset(12,31),BackgroundColor3=C.off,
+        Text="−",TextColor3=C.text,Font=Enum.Font.GothamBold,TextSize=19},speedCard)
+    corners(speedMinus,7)
+    local speedPlus=create("TextButton",{Size=UDim2.fromOffset(36,36),
+        Position=UDim2.fromOffset(132,31),BackgroundColor3=C.off,
+        Text="+",TextColor3=C.text,Font=Enum.Font.GothamBold,TextSize=18},speedCard)
+    corners(speedPlus,7)
+    local speedRail=create("Frame",{Size=UDim2.new(1,-200,0,7),
+        Position=UDim2.new(0,183,0,47),BackgroundColor3=C.off,
+        BorderSizePixel=0},speedCard)
+    corners(speedRail,4)
+    local speedFill=create("Frame",{Size=UDim2.fromScale(0,1),
+        BackgroundColor3=C.blue,BorderSizePixel=0},speedRail)
+    corners(speedFill,4)
+    local function setSpeed(n)
+        if not alive then return end
+        local value=math.clamp(math.floor((tonumber(n) or savedConfig.walkSpeed)+0.5),16,30)
+        savedConfig.walkSpeed=value
+        valueInput.Text=tostring(value)
+        speedFill.Size=UDim2.fromScale((value-16)/14,1)
+        V3Defense.Movement.speedChanged()
+        saveSettings()
+    end
+    link(allConnections,speedMinus.Activated,function() setSpeed(savedConfig.walkSpeed-1) end)
+    link(allConnections,speedPlus.Activated,function() setSpeed(savedConfig.walkSpeed+1) end)
+    link(allConnections,valueInput.FocusLost,function()
+        setSpeed(tonumber(valueInput.Text) or savedConfig.walkSpeed)
+    end)
+    speedFill.Size=UDim2.fromScale((savedConfig.walkSpeed-16)/14,1)
+    note(pages.Movement,"Walk Speed and No Slow affect normal walking only. TP Walk remains the separate 140-stud movement toggle; Roblox server rules can override client speed.")
+end -- Movement UI scope
 
 section(pages.Movement, "Movement")
 switch(pages.Movement, "TP WALK  •  140 STUDS/S", "TPWalk", function(on)
@@ -4060,7 +4371,7 @@ end -- Dashboard, Announcement and Settings UI
 -- Other scripts and native Roblox UI remain outside this script's control.
 
 -- Restore the last selected ON/OFF buttons. This also starts each saved feature.
-for _, key in ipairs({"AutoDecline", "Freeze", "AntiGrab", "AntiRagdoll", "AutoBlock", "TPWalk", "NoSlow", "GodMode", "AntiFarm", "AntiTP", "AntiVoid", "DeathTP"}) do
+for _, key in ipairs({"AutoDecline", "Freeze", "AntiGrab", "AntiRagdoll", "AutoBlock", "TPWalk", "WalkSpeed", "Follow", "Orbit", "NoSlow", "GodMode", "AntiFarm", "AntiTP", "AntiVoid", "DeathTP"}) do
     if restoredEnabled[key] then
         enabled[key] = true
         if switchRestore[key] then switchRestore[key]() end
@@ -4123,6 +4434,7 @@ local function cleanup()
     if pulseConnection then pulseConnection:Disconnect(); pulseConnection = nil end
     stopFreeze()
     stopTPWalk()
+    V3Defense.Movement.shutdown()
     V3Defense.NoSlow.shutdown()
     V3Defense.BringV3.shutdown()
     V3Defense.HeadUI.shutdown()
