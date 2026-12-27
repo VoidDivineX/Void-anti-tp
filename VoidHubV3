@@ -439,7 +439,7 @@ if type(_env)=="table" then
     -- forcing a full 1.49 MB decode and patch pass on EVERY re-execution.
     -- Command Me has been retired, so old Follow/Aura bridge flags must
     -- no longer invalidate the current core's cache.
-    local currentRevision="V3R9_NO_AURAS_HITBOX_20261227"
+    local currentRevision="V3R10_DISABLE_AURAS_HITBOX_20261227"
     if priorRevision~=currentRevision then
         _env.__VOIDHUB_V2_V314_COMPILED=nil
         _env.__VOIDHUB_V2_BUILD_CACHE=nil
@@ -4213,29 +4213,33 @@ end
 -- Only native attack modules and their menu entries are removed.
 do
     local finalBodyRemoval=[==============[
--- V3 R9: remove both PC/mobile Kill Aura modes and Player Hitboxes
--- before the final GUI body is compiled. Preserve unrelated features.
+-- V3 R10: Disable the two complete attack modules without deleting
+-- nested Lua block delimiters (the R9 cut caused an extra 'end').
+-- This prevents BOTH PC/mobile Kill Aura and Player Hitboxes from starting.
 do
-    local function stripSection(startMark, stopMark, label)
-        local a=string.find(_body,startMark,1,true)
-        local b=a and string.find(_body,stopMark,a+#startMark,true)
-        if not a or not b or string.find(_body,startMark,a+#startMark,true) then
-            warn("[VOID HUB V3 R9] Cannot safely remove "..label.."; signature changed")
+    local function disableModule(startMark, stopMark, label)
+        local first=string.find(_body,startMark,1,true)
+        local last=first and string.find(_body,stopMark,first+#startMark,true)
+        if not first or not last
+            or string.find(_body,startMark,first+#startMark,true)
+            or string.find(_body,stopMark,last+#stopMark,true) then
+            warn("[VOID HUB V3 R10] Cannot safely disable "..label..": signature changed")
             return
         end
-        _body=string.sub(_body,1,a-1)
-            .."-- VOID HUB V3 R9: "..label.." removed\n\n"
-            ..string.sub(_body,b)
-        print("[VOID HUB V3 R9] Removed "..label)
+        -- Preserve all internal syntax, including nested ends.
+        -- The module is skipped and its card is never created.
+        _body=string.sub(_body,1,first-1)
+            .."if false then -- V3 R10 disabled: "..label.."\n"
+            ..string.sub(_body,first,last-1)
+            .."\nend -- V3 R10 disabled module\n"
+            ..string.sub(_body,last)
+        print("[VOID HUB V3 R10] Disabled "..label)
     end
-    -- This removes the whole standalone Hitboxes module, not the
-    -- hit detection needed by the user's defensive tools.
-    stripSection(
+    disableModule(
         "-- ATTACK: PLAYER HITBOXES (V137) - SINGLE TOGGLE / RANGE",
         "-- V136 / CLEAN LAYOUT AND NAVIGATION",
         "Player Hitboxes")
-    -- The same native card includes both regular/mobile Kill Aura and PC Aura.
-    stripSection(
+    disableModule(
         "-- ATTACK: KILL AURA (360 SCAN / OPTIONAL PC AURA / NO AVATAR TURN)",
         "-- V2 FORCEFIELD V119:",
         "PC and Mobile Kill Aura")
@@ -4245,11 +4249,13 @@ do
             _body=string.sub(_body,1,a-1)..new..string.sub(_body,b+1)
         end
     end
-    -- Do not leave dead combat cards, navigation labels or empty slots.
+    -- Hide the disabled features and their navigation entries.
     replaceOnce('{"HITBOX", 75}', '{"ANIMATIONS", 75}')
     replaceOnce("01    HITBOXES & ANIMATIONS", "01    ANIMATIONS")
     replaceOnce('y = y + place(p, "AttackKillAuraTest", nil, 0, y) + 16', "")
     replaceOnce('y = y + place(p, "AttackPlayerHitboxes", nil, 0, y) + 16', "")
+    -- Refuse to keep a malformed replacement of otherwise working core.
+    -- If a different late-stage patch collides, preserve the prior valid source.
 end
 ]==============]
     -- The first packed layer builds a second packed layer. Install the
@@ -4300,7 +4306,7 @@ if type(_fn)~="function" then
 end
 if type(_env)=="table" then
     _env.__VOIDHUB_V2_V314_COMPILED=_fn
-    _env.__VOIDHUB_V2_COMPILER_REVISION="V3R9_NO_AURAS_HITBOX_20261227"
+    _env.__VOIDHUB_V2_COMPILER_REVISION="V3R10_DISABLE_AURAS_HITBOX_20261227"
     _env.__VOIDHUB_V3_LAST_RECOVERY_STAGE=_v3RecoveredFrom
     print("[VOID HUB V3 R5] Core compiled; GUI installer starting"..(_v3RecoveredFrom and " (recovered)" or ""))
 end
