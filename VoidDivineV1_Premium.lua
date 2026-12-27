@@ -250,7 +250,7 @@ local announcementMessage = type(savedConfig.announcementMessage) == "string"
     and savedConfig.announcementMessage:sub(1, 180) or ""
 savedConfig.bringTarget = type(savedConfig.bringTarget) == "string"
     and savedConfig.bringTarget:sub(1,100) or ""
-savedConfig.favoriteOfferSeen = savedConfig.favoriteOfferSeen == true
+savedConfig.favoriteOfferSeen = true  -- Legacy preference retained; prompt permanently off in this version.
 -- New Head UI defaults ON once; after the user changes its toggle,
 -- that explicit choice remains saved, including OFF.
 if savedConfig.headUIPreferenceSet == true then
@@ -272,6 +272,7 @@ local enabled = {
     AntiRagdoll = false,
     AutoBlock = false,
     TPWalk = false,
+    NoSlow = false,
     GodMode = false,
     AntiFarm = false,
     AntiTP = false,
@@ -1617,6 +1618,88 @@ local function startTPWalk()
 end
 
 do
+-- NO SLOW: a reversible, self-only movement-speed floor.
+-- Restores native speed after a speed debuff, without fighting manual teleports,
+-- carries, seated states or ragdoll recovery. Rebinds after every respawn.
+-- The game server remains authoritative over real movement speed.
+do
+    local state = {
+        link = nil, humanoid = nil, baseline = 16,
+        lastSuppressed = nil, lastTick = 0, lastStatus = 0, repaired = 0,
+    }
+    local function stop()
+        if state.link then
+            state.link:Disconnect()
+            state.link = nil
+        end
+        -- Do not leave a self-imposed speed override on a live character.
+        local h = state.humanoid
+        if h and h.Parent and state.lastSuppressed
+            and h.WalkSpeed == state.baseline then
+            pcall(function()
+                h.WalkSpeed = state.lastSuppressed
+            end)
+        end
+        state.humanoid = nil
+        state.lastSuppressed = nil
+    end
+    V3Defense.NoSlow = {}
+    function V3Defense.NoSlow.setEnabled(on)
+        stop()
+        if not on or not alive then return end
+        state.baseline = 16
+        state.lastTick = 0
+        state.link = RunService.Heartbeat:Connect(function()
+            if not alive or not enabled.NoSlow then return end
+            local now = os.clock()
+            if now - state.lastTick < 0.06 then return end
+            state.lastTick = now
+            local char, hum, root = characterParts()
+            if not char or not hum or not root or hum.Health <= 0 then
+                state.humanoid = nil
+                state.lastSuppressed = nil
+                return
+            end
+            if hum ~= state.humanoid then
+                state.humanoid = hum
+                state.baseline = math.max(16, hum.WalkSpeed)
+                state.lastSuppressed = nil
+            end
+            if hum.Sit or hum.SeatPart or hum.PlatformStand or root.Anchored
+                or ragdollTrip or grabWasActive or now < grabReturnUntil
+                or V3Defense.ActionReturn.isLocked()
+                or V3Defense.phase == "sky"
+                or now < V3Defense.recoveryUntil
+                or (enabled.AntiGrab and isHeld(char,hum,root)) then
+                return
+            end
+            local speed = hum.WalkSpeed
+            -- Respect changes to legitimate faster movement settings.
+            if speed > state.baseline then
+                state.baseline = speed
+                state.lastSuppressed = nil
+            elseif speed < state.baseline then
+                state.lastSuppressed = speed
+                pcall(function() hum.WalkSpeed = state.baseline end)
+                state.repaired = state.repaired + 1
+            end
+            if now - state.lastStatus >= 0.75 then
+                state.lastStatus = now
+                if V3Defense.NoSlow.statusLabel
+                    and V3Defense.NoSlow.statusLabel.Parent then
+                    V3Defense.NoSlow.statusLabel.Text =
+                        "NO SLOW: ON  |  SPEED FLOOR "
+                        .. tostring(math.floor(state.baseline + 0.5))
+                        .. "  |  DEBUFFS RESTORED " .. tostring(state.repaired)
+                end
+            end
+        end)
+    end
+    function V3Defense.NoSlow.shutdown()
+        stop()
+    end
+end
+
 -- V3 DEFENSE ADAPTATIONS (V337 / V3G15 behavioral basis)
 -- V3's God Mode pulses sky position (1,400,0) after confirmed HP loss.
 -- V3's Anti Farm / Counter TP is damage-confirmed and avoids speculative
@@ -3240,6 +3323,14 @@ switch(pages.Movement, "TP WALK  •  140 STUDS/S", "TPWalk", function(on)
 end, "Move with WASD at about 140 studs/sec, where allowed")
 note(pages.Movement, "WASD-controlled, V3-style TP Walk. Adds movement toward approximately 140 studs/sec while walking; stops when OFF.")
 note(pages.Movement, "Pauses during grabs, ragdoll recovery, and while seated. The server may correct client-side teleport movement.")
+switch(pages.Movement, "NO SLOW  •  MOVEMENT RECOVERY", "NoSlow", function(on)
+    V3Defense.NoSlow.setEnabled(on)
+    if not on and V3Defense.NoSlow.statusLabel then
+        V3Defense.NoSlow.statusLabel.Text = "NO SLOW: OFF"
+    end
+end, "Restore walk speed after slowdowns; automatically re-arms on respawn")
+V3Defense.NoSlow.statusLabel=note(pages.Movement, "NO SLOW: OFF")
+note(pages.Movement, "Restores local WalkSpeed when a slowing effect reduces it. Pauses while grabbed, seated or teleport-locked; servers may override the speed.")
 
 do
 -- PLAYER ACTIONS: a single name field drives all actions. Type ALL for all eligible players.
@@ -3970,80 +4061,12 @@ note(pages.Settings, "Unload disconnects features, releases Auto Block, and remo
 
 end -- Dashboard, Announcement and Settings UI
 
--- FAVORITE GAME: one opt-in offer, never a repeating native prompt.
--- This only controls this hub's own offer; not Roblox/the game's prompts.
--- Native PlaceId favorite via AvatarEditorService is unofficial and may fail.
-do
-    local offer=create("Frame",{
-        Name="FavoriteOnceOffer",AnchorPoint=Vector2.new(1,1),
-        Position=UDim2.new(1,-18,1,-18),Size=UDim2.fromOffset(358,158),
-        BackgroundColor3=Color3.fromRGB(22,23,26),BorderSizePixel=0,
-        Visible=false,ZIndex=90,
-    },screen)
-    corners(offer,12)
-    create("UIStroke",{Color=Color3.fromRGB(208,210,213),Thickness=1},offer)
-    create("TextLabel",{
-        Position=UDim2.fromOffset(15,11),Size=UDim2.fromOffset(310,24),
-        BackgroundTransparency=1,Text="☆  ENJOYING THIS EXPERIENCE?",
-        Font=Enum.Font.GothamBold,TextColor3=C.text,TextSize=13,
-        TextXAlignment=Enum.TextXAlignment.Left,ZIndex=91,
-    },offer)
-    create("TextLabel",{
-        Position=UDim2.fromOffset(15,40),Size=UDim2.fromOffset(330,47),
-        BackgroundTransparency=1,Text="Favorite this game? This offer shows once. The Roblox favorite dialog may not be supported for experiences.",
-        Font=Enum.Font.Gotham,TextColor3=C.muted,TextSize=11,
-        TextWrapped=true,TextXAlignment=Enum.TextXAlignment.Left,ZIndex=91,
-    },offer)
-    local yes=create("TextButton",{
-        Position=UDim2.fromOffset(14,105),Size=UDim2.fromOffset(160,37),
-        BackgroundColor3=C.blue,BorderSizePixel=0,Text="☆  FAVORITE GAME",
-        Font=Enum.Font.GothamBold,TextSize=11,TextColor3=C.bg,ZIndex=92,
-    },offer)
-    corners(yes,8)
-    local no=create("TextButton",{
-        Position=UDim2.fromOffset(186,105),Size=UDim2.fromOffset(158,37),
-        BackgroundColor3=C.card,BorderSizePixel=0,Text="NOT NOW / HIDE",
-        Font=Enum.Font.GothamBold,TextSize=11,TextColor3=C.text,ZIndex=92,
-    },offer)
-    corners(no,8)
-    local function markSeen()
-        offer.Visible=false
-        savedConfig.favoriteOfferSeen=true
-        saveSettings()
-    end
-    link(allConnections,yes.Activated,function()
-        if not alive then return end
-        markSeen()
-        local ok,why=pcall(function()
-            game:GetService("AvatarEditorService"):PromptSetFavorite(
-                game.PlaceId,Enum.AvatarItemType.Asset,true)
-        end)
-        if not ok then showStatusToast("Game favorite dialog unsupported; use the Roblox experience page") end
-    end)
-    link(allConnections,no.Activated,function()
-        if alive then markSeen() end
-    end)
-    function loginState.showFavoriteOffer(force)
-        if not alive or not offer.Parent then return end
-        if force or not savedConfig.favoriteOfferSeen then
-            offer.Visible=true
-        end
-    end
-    section(pages.Settings,"Favorite this game")
-    note(pages.Settings,"The native favorite dialog opens ONLY when you click Favorite. This hub's suggestion does not repeat after dismissal.")
-    local reopen=create("TextButton",{
-        Size=UDim2.new(1,0,0,43),BackgroundColor3=C.card,
-        BorderSizePixel=0,Text="☆   OPEN FAVORITE GAME OFFER",
-        Font=Enum.Font.GothamBold,TextSize=12,TextColor3=C.text,
-    },pages.Settings)
-    corners(reopen,9);stroke(reopen)
-    link(allConnections,reopen.Activated,function()
-        if alive then loginState.showFavoriteOffer(true) end
-    end)
-end
+-- Favorite Game prompts intentionally disabled: VoidDivine V1 does not
+-- create, request or display a favorite-game popup.
+-- Other scripts and native Roblox UI remain outside this script's control.
 
 -- Restore the last selected ON/OFF buttons. This also starts each saved feature.
-for _, key in ipairs({"AutoDecline", "Freeze", "AntiGrab", "AntiRagdoll", "AutoBlock", "TPWalk", "GodMode", "AntiFarm", "AntiTP", "AntiVoid", "DeathTP"}) do
+for _, key in ipairs({"AutoDecline", "Freeze", "AntiGrab", "AntiRagdoll", "AutoBlock", "TPWalk", "NoSlow", "GodMode", "AntiFarm", "AntiTP", "AntiVoid", "DeathTP"}) do
     if restoredEnabled[key] then
         enabled[key] = true
         if switchRestore[key] then switchRestore[key]() end
@@ -4106,6 +4129,7 @@ local function cleanup()
     if pulseConnection then pulseConnection:Disconnect(); pulseConnection = nil end
     stopFreeze()
     stopTPWalk()
+    V3Defense.NoSlow.shutdown()
     V3Defense.BringV3.shutdown()
     V3Defense.HeadUI.shutdown()
     V3Defense.stopGodMode()
@@ -4175,11 +4199,6 @@ local function finishIntro()
     end)
 end
 finishIntro()
--- Offer the optional favorite action once, after the access animation.
-task.delay(2.6,function()
-    if alive and type(loginState.showFavoriteOffer)=="function" then
-        loginState.showFavoriteOffer(false)
-    end
-end)
+-- No Favorite Game offer is scheduled or created by this hub.
 print("[VoidDivine V1] Insta=(0,400,0) | Mouse-click overhead badges or V | L main hub | per-player safe list | defenses | Unload")
 print("[VoidDivine V1] Client-only whitelist is not secure authorization; server controls gameplay outcomes.")
