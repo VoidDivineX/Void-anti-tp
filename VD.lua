@@ -6,7 +6,7 @@ for _i=1,#_n do _u[_i]=string.char(bit32.bxor(_n[_i],37)) end
 local _url = table.concat(_u)
 -- Force a fresh raw response after each published fix. Some executors
 -- cache HttpGet by URL and keep running the previous broken source.
-local _cacheBuster = "?v=VDX-clan-freeze-20261228-" .. tostring(math.floor(os.clock()*1000000))
+local _cacheBuster = "?v=VDX-register-scope-b34b4a6-" .. tostring(math.floor(os.clock()*1000000))
 local _ok,_source = pcall(function() return game:HttpGet(_url .. _cacheBuster) end)
 if not _ok or type(_source)~='string' or #_source<100 then
     error('[VoidDivine V1] Could not fetch source from GitHub: '..tostring(_source),0)
