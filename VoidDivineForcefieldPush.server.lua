@@ -27,8 +27,8 @@ local MAX_RADIUS = 50
 local MIN_RADIUS = 3
 local GLOBAL_GAP = 0.22
 local TARGET_GAP = 1.2
-local PUSH_HORIZONTAL = 55  -- velocity added in studs/second
-local PUSH_VERTICAL = 9
+local PUSH_HORIZONTAL = 82
+local PUSH_VERTICAL = 13
 
 local remote = ReplicatedStorage:FindFirstChild(REMOTE_NAME)
 if not remote then
@@ -94,7 +94,8 @@ remote.OnServerEvent:Connect(function(caster, target, requestedRadius)
     lastGlobal[caster], cooldowns[target] = now, now
 
     -- The server, never the requesting client, chooses force and direction.
-    -- Momentarily take physics ownership to apply a replicating impulse.
+    -- Physics must be applied on the server. The Humanoid can counteract a
+    -- single impulse, so establish a brief, controlled outward velocity.
     local tookOwnership = false
     pcall(function()
         if theirRoot:CanSetNetworkOwnership() then
@@ -102,17 +103,25 @@ remote.OnServerEvent:Connect(function(caster, target, requestedRadius)
             tookOwnership = true
         end
     end)
-    local impulse = (horizontal.Unit * PUSH_HORIZONTAL
-        + Vector3.new(0, PUSH_VERTICAL, 0)) * theirRoot.AssemblyMass
-    local ok = pcall(function() theirRoot:ApplyImpulse(impulse) end)
+    local direction=horizontal.Unit
+    local ok,why=pcall(function()
+        local current=theirRoot.AssemblyLinearVelocity
+        theirRoot.AssemblyLinearVelocity=Vector3.new(
+            direction.X*PUSH_HORIZONTAL,
+            math.max(current.Y,PUSH_VERTICAL),
+            direction.Z*PUSH_HORIZONTAL
+        )
+        theirRoot:ApplyImpulse((direction*18 + Vector3.new(0,3,0))
+            *theirRoot.AssemblyMass)
+    end)
     if tookOwnership then
-        task.delay(0.20, function()
-            if theirRoot.Parent then
+        task.delay(0.24,function()
+            if theirRoot and theirRoot.Parent then
                 pcall(function() theirRoot:SetNetworkOwnershipAuto() end)
             end
         end)
     end
-    result(caster, ok, ok and ("pushed @" .. target.Name)
-        or ("physics unavailable for @" .. target.Name))
+    result(caster,ok,ok and ("pushed @"..target.Name)
+        or ("physics rejected: "..tostring(why)))
 end)
 print("[VoidDivine V1 Forcefield] server physics push ready")
