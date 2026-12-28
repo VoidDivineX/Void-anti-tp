@@ -1,12 +1,19 @@
--- VD.lua | redirects to verified VDX_FRESH_R5_20261228
-local BUILD = "VDX_FRESH_R5_20261228"
-print("[" .. BUILD .. "] Loader started")
-local url = "https://raw.githubusercontent.com/VoidSlayerXX/Void-anti-tp/main/VoidDivineV1_VDX_FRESH_R5_20261228.lua"
-local ok, src = pcall(function()
-    return game:HttpGet(url .. "?build=" .. BUILD .. "-" .. tostring(math.floor(os.clock()*100000)))
+-- VDX_FRESH_R6_20261228 | VD.lua | redirect to R6
+local BUILD="VDX_FRESH_R6_20261228"
+local URL="https://raw.githubusercontent.com/VoidSlayerXX/Void-anti-tp/main/VoidDivineV1_VDX_FRESH_R6_20261228.lua"
+print("["..BUILD.."] Fresh loader started")
+local cacheBust=tostring(os.time()).."-"..tostring(math.floor(os.clock()*100000))
+local success,scriptText=pcall(function()
+    return game:HttpGet(URL.."?r6="..cacheBust)
 end)
-if not ok or type(src) ~= "string" then error("[" .. BUILD .. "] Download failed: " .. tostring(src),0) end
-if not src:find("-- " .. BUILD,1,true) then error("[" .. BUILD .. "] Wrong premium build returned",0) end
-local fn, err = (loadstring or load)(src)
-if not fn then error("[" .. BUILD .. "] Wrapper failed: " .. tostring(err),0) end
-return fn()
+if not success or type(scriptText)~="string" then
+    error("["..BUILD.."] Fetch failed: "..tostring(scriptText),0)
+end
+if not scriptText:find("-- "..BUILD,1,true) then
+    error("["..BUILD.."] Wrong file returned - check loader cache.",0)
+end
+local func,compileError=(loadstring or load)(scriptText)
+if type(func)~="function" then
+    error("["..BUILD.."] Wrapper parse failed: "..tostring(compileError),0)
+end
+return func()
