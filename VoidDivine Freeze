@@ -15,16 +15,16 @@ local Players = game:GetService("Players")
 
 local player = Players.LocalPlayer
 
--- USERNAME WHITELIST
+-- USERNAME WHITELIST (case-insensitive, exact Roblox usernames)
 local AllowedUsers = {
     ["kaximbojorge"] = true,
-    ["CloudcTuT"] = true,
-    ["TMKMakerloui"] = true,
-    ["Jemyynew0"] = true,
+    ["cloudctut"] = true,
+    ["tmkmakerloui"] = true, -- TMKMakerloui (confirmed Roblox username)
+    ["jemyynew0"] = true,
     ["freepalistine7845"] = true,
 }
 
-if not AllowedUsers[string.lower(player.Name)] then
+if not player or not AllowedUsers[string.lower(player.Name)] then
     warn("You are not whitelisted!")
     return
 end
