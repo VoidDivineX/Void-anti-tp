@@ -4,7 +4,10 @@ local _n = {77,81,81,85,86,31,10,10,87,68,82,11,66,76,81,77,80,71,80,86,64,87,70
 local _u = {}
 for _i=1,#_n do _u[_i]=string.char(bit32.bxor(_n[_i],37)) end
 local _url = table.concat(_u)
-local _ok,_source = pcall(function() return game:HttpGet(_url) end)
+-- Force a fresh raw response after each published fix. Some executors
+-- cache HttpGet by URL and keep running the previous broken source.
+local _cacheBuster = "?v=15534c07-register-fix-" .. tostring(math.floor(os.clock()*1000000))
+local _ok,_source = pcall(function() return game:HttpGet(_url .. _cacheBuster) end)
 if not _ok or type(_source)~='string' or #_source<100 then
     error('[VoidDivine V1] Could not fetch source from GitHub: '..tostring(_source),0)
 end
