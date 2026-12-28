@@ -33,6 +33,12 @@ local SAVE = {}
 local function Get(k, d) return SAVE[k] ~= nil and SAVE[k] or d end
 local function Set(k, v) SAVE[k] = v end
 
+-- Freeze must not be interrupted by any Auto Decline handler.
+-- Keep toggle settings unchanged: normal decline resumes when Freeze is off.
+local function FreezeHasPriority()
+    return Get("AutoAcceptRequests", false)
+end
+
 local function parseList(str)
     local t = {}
     if str == "" then return t end
@@ -100,6 +106,7 @@ local function StartAutoDecline()
     ResetDeclineStats()
     
     autoDeclineConnections.declineRequest = player.ChildAdded:Connect(function(child)
+        if FreezeHasPriority() then return end
         if child:IsA("RemoteEvent") or child:IsA("RemoteFunction") then
             local childName = string.lower(child.Name)
             if childName:find("request") or childName:find("invite") or childName:find("accept") then
@@ -114,6 +121,7 @@ local function StartAutoDecline()
     end)
     
     autoDeclineConnections.carryStarted = CarryStarted.OnClientEvent:Connect(function(requester)
+        if FreezeHasPriority() then return end
         local whiteListStr = Get("DeclineWhitelist", "")
         local whiteList = parseList(whiteListStr)
         
@@ -136,6 +144,7 @@ local function StartAutoDecline()
     end)
     
     autoDeclineConnections.sendRequestGui = SendRequestGui.OnClientEvent:Connect(function(requester)
+        if FreezeHasPriority() then return end
         local whiteListStr = Get("DeclineWhitelist", "")
         local whiteList = parseList(whiteListStr)
         
@@ -158,6 +167,7 @@ local function StartAutoDecline()
     end)
     
     autoDeclineConnections.togglePrompts = TogglePrompts.OnClientEvent:Connect(function(...)
+        if FreezeHasPriority() then return end
         for i = 0, 1 do
             pcall(function()
                 TogglePrompts:FireServer(false)
@@ -167,7 +177,7 @@ local function StartAutoDecline()
     end)
     
     autoDeclineConnections.spamLoop = RunService.Heartbeat:Connect(function()
-        if Get("AutoDecline", false) then
+        if Get("AutoDecline", false) and not FreezeHasPriority() then
             for i = 0, 1 do
                 pcall(function()
                     DeclineRequest:FireServer()
@@ -254,7 +264,7 @@ local function StartAutoDeclineRequests()
     end
     
     autoSendAcceptConnections.declineLoop = RunService.Heartbeat:Connect(function()
-        if Get("AutoDeclineRequests", false) then
+        if Get("AutoDeclineRequests", false) and not FreezeHasPriority() then
             pcall(function()
                 DeclineRequest:FireServer()
                 StopCarry:FireServer()
@@ -561,7 +571,8 @@ createLabel(contentFrame, "💡 Leave empty to accept from ALL", Color3.fromRGB(
 createLabel(contentFrame, "💡 List names to accept ONLY them", Color3.fromRGB(46, 204, 113))
 createTextBox(contentFrame, "Blacklist (Optional)", "AutoAcceptBlacklist", "player_to_reject player2")
 createLabel(contentFrame, "🚫 Players in this list will be REJECTED", Color3.fromRGB(231, 76, 60))
-createLabel(contentFrame, "🔥 Spams x5 per frame!", Color3.fromRGB(231, 76, 60))
+createLabel(contentFrame, "🛡️ Freeze pauses both Auto Decline systems", Color3.fromRGB(46, 204, 113))
+createLabel(contentFrame, "🔥 Sends carry requests while enabled", Color3.fromRGB(231, 76, 60))
 
 createSection(contentFrame, "AUTO DECLINE REQUESTS")
 createToggle(contentFrame, "Enable Auto Decline", "AutoDeclineRequests", false, function(state)
