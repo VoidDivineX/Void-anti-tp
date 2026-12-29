@@ -1,17 +1,12 @@
--- VDX R7 | normal loader -> register-fixed release
-local BUILD="VDX_R7_REGISTER_FIX_20261229_2108"
-local URL="https://raw.githubusercontent.com/VoidSlayerXX/Void-anti-tp/main/VDX_R7_REGISTER_FIX_20261229.lua"
-print("["..BUILD.."] VD.lua redirect started")
-local cacheBust=tostring(os.time()).."-"..tostring(math.floor(os.clock()*100000))
-local success,scriptText=pcall(function()
-    return game:HttpGet(URL.."?launch="..cacheBust)
+-- VDX R7 | normal loader redirects to NEW HOTFIX B 2116
+local BUILD="VDX_R7_HOTFIX_B_2116"
+local URL="https://raw.githubusercontent.com/VoidSlayerXX/Void-anti-tp/main/VDX_R7_HOTFIX_B_20261229_2116.lua"
+print("["..BUILD.."] Normal loader fetching fresh hotfix B")
+local ok,text=pcall(function()
+    return game:HttpGet(URL.."?v="..os.time().."-"..math.floor(os.clock()*100000))
 end)
-if not success or type(scriptText)~="string" then
-    error("["..BUILD.."] Loader fetch failed: "..tostring(scriptText),0)
-end
-if not scriptText:find("VDX_R7_REGISTER_FIX_20261229_2108",1,true) then
-    error("["..BUILD.."] Wrong loader returned from cache",0)
-end
-local fn,err=(loadstring or load)(scriptText)
-if not fn then error("["..BUILD.."] Redirect compile failed: "..tostring(err),0) end
+if not ok or type(text)~="string" then error("["..BUILD.."] Hotfix fetch failed: "..tostring(text),0) end
+if not text:find("VDX_R7_HOTFIX_B_2116",1,true) then error("["..BUILD.."] Wrong cached hotfix loader",0) end
+local fn,err=(loadstring or load)(text)
+if not fn then error("["..BUILD.."] Hotfix parse failed: "..tostring(err),0) end
 return fn()
