@@ -1,5 +1,0 @@
-{
-  "_help": "VDX PRIME bans: put exact Roblox usernames in usernames (case-insensitive), or numeric Roblox UserIds in userIds. A ban overrides VDX tags and owner access. Do not put display names here. Edit this file and commit to update bans.",
-  "usernames": [],
-  "userIds": []
-}
