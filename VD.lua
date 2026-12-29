@@ -1,4 +1,4 @@
--- VDX_R7_20261229 | VD.lua | redirect to R6
+-- VDX_R7_20261229 | VD.lua | redirect to R7
 local BUILD="VDX_R7_20261229"
 local URL="https://raw.githubusercontent.com/VoidSlayerXX/Void-anti-tp/main/VDXPrime_R7_Godmode_Hitbox_Home_UI_20261229.lua"
 print("["..BUILD.."] Fresh loader started")
