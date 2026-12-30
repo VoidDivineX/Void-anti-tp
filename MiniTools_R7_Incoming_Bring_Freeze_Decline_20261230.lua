@@ -1041,9 +1041,17 @@ local function captureIncomingHome(char,hum,root,now)
         return r6.attackHome
     end
     local safe=r6.safe and r6.safeChar==char
-        and now-r6.safeAt<=3.0 and r6.safe or nil
+        and now-r6.safeAt<=2.5 and r6.safe or nil
     local origin
-    if safe and (root.Position-safe.Position).Magnitude>=38 then
+    local recentSafe=now-r6.safeAt<=0.75
+    local atClassroom=safe
+        and (root.Position-Vector3.new(50.6816,3.7,117.8504)).Magnitude<46
+        and (safe.Position-Vector3.new(50.6816,3.7,117.8504)).Magnitude>65
+    -- Use a fresh checkpoint if the server already snapped us away.
+    -- If the user merely ran with 140 TP Walk, use their CURRENT position,
+    -- not a stale checkpoint several hundred studs behind them.
+    if safe and (atClassroom or
+        (recentSafe and (root.Position-safe.Position).Magnitude>=50)) then
         origin=safe
     elseif not hum.SeatPart and not hum.PlatformStand
         and not root.Anchored and not isHeldByOther(char,hum,root)
