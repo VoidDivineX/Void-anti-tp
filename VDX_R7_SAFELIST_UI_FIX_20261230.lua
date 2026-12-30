@@ -1,14 +1,14 @@
 -- VDX PRIME R7 / 2026-12-30 / EXACT SAFE LIST + REBUILT HOME UI
 local BUILD="VDX_R7_SAFELIST_UI_FIX_20261230"
-local URL="https://raw.githubusercontent.com/VoidDivineX/Void-anti-tp/16bd1b5195a3b0cacd16e5033b8cb89d93c0d93c/VDXPrime_R7_Godmode_Hitbox_Home_UI_20261229.lua"
+local URL="https://raw.githubusercontent.com/VoidDivineX/Void-anti-tp/55ecb8a722930ea27adaa7c001ab1a1dba83f187/VDXPrime_R7_Godmode_Hitbox_Home_UI_20261229.lua"
 print("["..BUILD.."] Loading updated exact safe list and organized interface")
 local stamp=tostring(os.time()).."-"..tostring(math.floor(os.clock()*100000))
 local ok,packed=pcall(function() return game:HttpGet(URL.."?safeUI="..stamp) end)
 if not ok or type(packed)~="string" then
     error("["..BUILD.."] Source fetch failed: "..tostring(packed),0)
 end
-if not packed:find("local _limit=385618",1,true) then
-    error("["..BUILD.."] Cached old source found - expected 385618 decoded bytes",0)
+if not packed:find("local _limit=396474",1,true) then
+    error("["..BUILD.."] Cached old source found - expected 396474 decoded bytes",0)
 end
 print("["..BUILD.."] Correct source received. Starting...")
 local fn,err=(loadstring or load)(packed)
