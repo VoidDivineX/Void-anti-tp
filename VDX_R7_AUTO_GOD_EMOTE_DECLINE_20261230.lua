@@ -4,7 +4,7 @@ local URL="https://raw.githubusercontent.com/VoidDivineX/Void-anti-tp/main/VDXPr
 local nonce=tostring(os.time()).."-"..tostring(math.floor(os.clock()*100000))
 local ok,src=pcall(function()return game:HttpGet(URL.."?fresh="..nonce)end)
 if not ok or type(src)~="string" then error("["..BUILD.."] Download failed: "..tostring(src),0) end
-if not src:find("local _limit=405420",1,true) then error("["..BUILD.."] Cached/wrong main source",0) end
+if not src:find("local _limit=405432",1,true) then error("["..BUILD.."] Cached/wrong main source",0) end
 local fn,err=(loadstring or load)(src)
 if type(fn)~="function" then error("["..BUILD.."] Compile error: "..tostring(err),0) end
 return fn()
