@@ -1,5 +1,5 @@
--- MINI TOOLS R5 / Movable floating launcher + resizable rounded UI + V3 Anti Ragdoll
--- Standalone compact UI with explicit 3-user access gate and protected-player Safe List.
+-- MINI TOOLS R6 / V3 Freeze, TP Walk 140, Auto Decline, Anti TP/Grab, Anti Ragdoll
+-- Standalone resizable mini UI with exact 4-user access gate and protected-player Safe List.
 -- Uses the same announcement and block remotes as the full hub.
 -- Remote responses are server-controlled and not guaranteed.
 
@@ -11,18 +11,18 @@ local player = Players.LocalPlayer
 if not player then return end
 -- MINI TOOLS R3 / 3-USER ACCESS: real Roblox usernames only.
 -- Print the detected username so an old auto-executed script is easy to spot.
-local ACCESS={tmkmakerloui=true,suley596=true,kaximbojorge=true}
+local ACCESS={tmkmakerloui=true,suley596=true,kaximbojorge=true,itzme_alex1214=true}
 local actualName=tostring(player.Name or ""):lower()
-print("[MINI TOOLS R3] Checking @"..tostring(player.Name)
-    .." | Allowed users: TMKMakerloui, suley596, kaximbojorge")
+print("[MINI TOOLS R6] Checking @"..tostring(player.Name)
+    .." | Allowed: TMKMakerloui, suley596, kaximbojorge, itzme_alex1214")
 if not ACCESS[actualName] then
-    warn("[MINI TOOLS R3] ACCESS DENIED for real username @"
+    warn("[MINI TOOLS R6] ACCESS DENIED for real username @"
         ..tostring(player.Name)
-        ..". Allowed: TMKMakerloui, suley596, kaximbojorge"
+        ..". Allowed: TMKMakerloui, suley596, kaximbojorge, itzme_alex1214"
         ..". Display names do not count.")
     return
 end
-print("[MINI TOOLS R3] ACCESS GRANTED to @"..tostring(player.Name))
+print("[MINI TOOLS R6] ACCESS GRANTED to @"..tostring(player.Name))
 
 local shared = _G
 pcall(function()
@@ -32,7 +32,11 @@ pcall(function()
     end
 end)
 
-local KEY = "__MINI_TOOLS_ANNOUNCE_BLOCK_R5"
+local KEY = "__MINI_TOOLS_ANNOUNCE_BLOCK_R6"
+local olderR5=shared["__MINI_TOOLS_ANNOUNCE_BLOCK_R5"]
+if type(olderR5)=="table" and type(olderR5.shutdown)=="function" then
+    pcall(olderR5.shutdown)
+end
 local olderR4=shared["__MINI_TOOLS_ANNOUNCE_BLOCK_R4"]
 if type(olderR4)=="table" and type(olderR4.shutdown)=="function" then
     pcall(olderR4.shutdown)
@@ -332,10 +336,14 @@ local function tab(label,x)
     rounded(b,9)
     return b
 end
-local defensePage=create("Frame",{
+local defensePage=create("ScrollingFrame",{
     Name="DefensePage",Position=UDim2.fromOffset(16,110),
     Size=UDim2.new(1,-32,1,-125),BackgroundTransparency=1,
-    Visible=false
+    BorderSizePixel=0,Active=true,Visible=false,
+    ScrollingDirection=Enum.ScrollingDirection.Y,
+    ScrollBarThickness=4,ScrollBarImageColor3=palette.muted,
+    CanvasSize=UDim2.fromOffset(0,1130),
+    AutomaticCanvasSize=Enum.AutomaticSize.None
 },window)
 local controlTab,safeTab,defenseTab=tab("CONTROLS",16),
     tab("SAFE LIST",141),tab("DEFENSE",266)
@@ -539,14 +547,14 @@ create("UIPadding",{PaddingLeft=UDim.new(0,13),
 local ragdollHelp=create("TextLabel",{
     Position=UDim2.fromOffset(0,261),Size=UDim2.new(1,0,0,110),
     BackgroundTransparency=1,TextWrapped=true,
-    Text="The counter uses real Humanoid HP drops, not just hit animations. Server rules may override recovery. Hiding Mini Tools keeps enabled features running. Unload stops everything.",
+    Text="8 HP drops within 14s trigger a V3-style classroom return attempt. Hiding the UI keeps active features ON; Unload stops everything. Server rules still apply.",
     TextColor3=palette.muted,Font=Enum.Font.Gotham,
     TextSize=11,TextXAlignment=Enum.TextXAlignment.Left,
     TextYAlignment=Enum.TextYAlignment.Top
 },defensePage)
 local unloadMini=create("TextButton",{
     Name="MiniToolsUnloadButton",
-    Position=UDim2.fromOffset(0,382),Size=UDim2.new(1,0,0,32),
+    Position=UDim2.fromOffset(0,1056),Size=UDim2.new(1,0,0,37),
     BackgroundColor3=palette.panel,BorderSizePixel=0,
     Text="UNLOAD MINI TOOLS",TextColor3=palette.text,
     Font=Enum.Font.GothamBold,TextSize=11,
@@ -827,6 +835,565 @@ link(ragdollToggle.Activated,function()
     setRagdoll(not ragdollOn)
 end)
 
+-- The Freeze sender is declared below; incoming defense also references it.
+-- Forward-declare so the two systems share the same state, not a global.
+local freezeOn=false
+-- MINI TOOLS R6 | VDX self-defense and movement modules.
+-- Each feature has its own ON/OFF switch, but one bounded heartbeat drives
+-- monitoring. Nothing anchors the avatar on every frame. Responses from the
+-- experience server determine actual game effects.
+local r6Enabled={TPWalk=false,AutoDecline=false,AntiTP=false,AntiGrab=false}
+local r6Buttons={}
+local r6Statuses={}
+local function rowToggle(y,key,title,description)
+    create("TextLabel",{
+        Position=UDim2.fromOffset(0,y),Size=UDim2.fromOffset(257,26),
+        BackgroundTransparency=1,Text=title,
+        TextColor3=palette.text,Font=Enum.Font.GothamBold,
+        TextSize=13,TextXAlignment=Enum.TextXAlignment.Left
+    },defensePage)
+    local b=create("TextButton",{
+        Name=key.."Toggle",Position=UDim2.fromOffset(267,y-3),
+        Size=UDim2.fromOffset(96,40),BackgroundColor3=palette.field,
+        BorderSizePixel=0,Text="OFF",TextColor3=palette.text,
+        Font=Enum.Font.GothamBold,TextSize=12,AutoButtonColor=true
+    },defensePage)
+    rounded(b,12)
+    local label=create("TextLabel",{
+        Name=key.."Status",Position=UDim2.fromOffset(0,y+33),
+        Size=UDim2.fromOffset(361,45),BackgroundTransparency=1,
+        Text=description,TextColor3=palette.muted,
+        Font=Enum.Font.Gotham,TextSize=11,TextWrapped=true,
+        TextXAlignment=Enum.TextXAlignment.Left,
+        TextYAlignment=Enum.TextYAlignment.Top
+    },defensePage)
+    r6Buttons[key]=b
+    r6Statuses[key]=label
+    create("Frame",{
+        Position=UDim2.fromOffset(0,y+84),Size=UDim2.fromOffset(360,1),
+        BackgroundColor3=palette.border,BorderSizePixel=0
+    },defensePage)
+end
+create("TextLabel",{
+    Position=UDim2.fromOffset(0,375),Size=UDim2.fromOffset(363,26),
+    BackgroundTransparency=1,Text="MOVEMENT & SELF DEFENSE",
+    TextColor3=palette.text,Font=Enum.Font.GothamBold,TextSize=14,
+    TextXAlignment=Enum.TextXAlignment.Left
+},defensePage)
+rowToggle(412,"TPWalk","TP WALK  /  140",
+    "Hold WASD to move toward 140 studs/s. Server corrections may apply.")
+rowToggle(516,"AutoDecline","AUTO DECLINE  /  V3",
+    "Event-driven decline; extra recovery during incoming V3 Freeze.")
+rowToggle(620,"AntiTP","ANTI TP  /  VDX",
+    "Attempts to restore a recent safe spot after a forced teleport.")
+rowToggle(724,"AntiGrab","ANTI GRAB  /  VDX",
+    "Detect incoming grabs, request release and restore position.")
+local r6Summary=create("TextLabel",{
+    Position=UDim2.fromOffset(0,831),Size=UDim2.fromOffset(360,74),
+    BackgroundColor3=palette.panel,BorderSizePixel=0,
+    Text="DEFENSE / READY",
+    TextColor3=palette.text,Font=Enum.Font.Gotham,
+    TextSize=11,TextWrapped=true,
+    TextXAlignment=Enum.TextXAlignment.Left
+},defensePage)
+rounded(r6Summary,12)
+create("UIPadding",{
+    PaddingLeft=UDim.new(0,12),PaddingRight=UDim.new(0,12)
+},r6Summary)
+local r6Info=create("TextLabel",{
+    Position=UDim2.fromOffset(0,918),Size=UDim2.fromOffset(361,107),
+    BackgroundTransparency=1,
+    Text="Anti TP and Anti Grab are local recovery attempts, not guaranteed server immunity. Your own Freeze and Auto Decline can both be ON. All features stop on Unload and rebind after respawn.",
+    TextColor3=palette.muted,Font=Enum.Font.Gotham,
+    TextSize=11,TextWrapped=true,TextXAlignment=Enum.TextXAlignment.Left,
+    TextYAlignment=Enum.TextYAlignment.Top
+},defensePage)
+
+-- Shared checkpoint is updated only while safely grounded and outside an
+-- incoming freeze/grab or recovery window; prevents saving a classroom
+-- teleport as the new safe location.
+local r6={
+    heartbeat=nil,watchers={},charWatchers={},knownRemotes={},
+    safe=nil,safeChar=nil,safeAt=-math.huge,
+    previous=nil,previousAt=0,
+    incoming=-math.huge,activeUntil=-math.huge,overlapUntil=-math.huge,
+    eventTimes={},incomingCount=0,declines=0,stops=0,grabCount=0,
+    tpReturns=0,remoteEscapes=0,lastDecline=-math.huge,
+    lastStop=-math.huge,lastPrompt=-math.huge,
+    lastRecovery=-math.huge,lastTP=-math.huge,lastSample=-math.huge,
+    lastPaint=-math.huge,lastCheckpoint=-math.huge,
+    grabHome=nil,grabChar=nil,grabUntil=0,
+    grabRequestSent=false,grabEpoch=0,
+    outgoingFreeze=setmetatable({},{__mode="k"})
+}
+local function ownAvatar()
+    local char=player.Character
+    local hum=char and char:FindFirstChildOfClass("Humanoid")
+    local root=char and char:FindFirstChild("HumanoidRootPart")
+    if not char or not hum or not root or hum.Health<=0 then return nil end
+    return char,hum,root
+end
+local function isHeldByOther(char,hum,root)
+    if not char or not hum or not root then return false end
+    for _,obj in ipairs({player,char,hum}) do
+        for _,attr in ipairs({
+            "GrabbedByUserId","CarriedByUserId","HeldByUserId","CarrierUserId"
+        }) do
+            local id=tonumber(obj:GetAttribute(attr))
+            if id and id>0 and id~=player.UserId then return true end
+        end
+        for _,attr in ipairs({"Grabbed","IsGrabbed","BeingCarried","Held"}) do
+            if obj:GetAttribute(attr)==true then return true end
+        end
+    end
+    return false
+end
+local function carryingSomeone(char,hum)
+    for _,obj in ipairs({char,hum}) do
+        for _,attr in ipairs({"Carrying","IsCarrying","HoldingPlayer"}) do
+            if obj:GetAttribute(attr)==true then return true end
+        end
+    end
+    return false
+end
+local function recoverMovement(char,hum,root)
+    if not char or char~=player.Character or hum.Health<=0 then return end
+    pcall(function()
+        root.Anchored=false
+        hum.PlatformStand=false
+        if not hum.SeatPart then hum.Sit=false end
+        hum:ChangeState(Enum.HumanoidStateType.GettingUp)
+        if hum.WalkSpeed<1 then hum.WalkSpeed=16 end
+    end)
+end
+local function remoteNamed(name)
+    local r=ReplicatedStorage:FindFirstChild(name,true)
+    return r and r:IsA("RemoteEvent") and r or nil
+end
+local function requestDecline(now)
+    if not state.alive or now-r6.lastDecline<0.06 then return false end
+    local r=remoteNamed("DeclineRequest")
+    if not r then return false end
+    r6.lastDecline=now
+    local ok=pcall(function()r:FireServer()end)
+    if ok then r6.declines+=1 end
+    return ok
+end
+local function requestStop(now)
+    if not state.alive or now-r6.lastStop<0.06 then return false end
+    local r=remoteNamed("StopCarry")
+    if not r then return false end
+    r6.lastStop=now
+    local ok=pcall(function()r:FireServer()end)
+    if ok then r6.stops+=1 end
+    return ok
+end
+local function cancelGrab()
+    r6.grabHome,r6.grabChar=nil,nil
+    r6.grabUntil=0
+    r6.grabRequestSent=false
+    r6.grabEpoch+=1
+end
+local function safeCheckpoint(char,hum,root,now)
+    if not char or not hum or not root or hum.SeatPart or hum.Sit
+        or hum.PlatformStand or root.Anchored or hum.WalkSpeed<4
+        or hum.FloorMaterial==Enum.Material.Air
+        or root.Position.Y<workspace.FallenPartsDestroyHeight+45
+        or isHeldByOther(char,hum,root)
+        or ragdollTrip or r6.grabHome
+        or now-r6.incoming<0.8 or now-r6.lastRecovery<0.8 then return end
+    local rayParams=RaycastParams.new()
+    rayParams.FilterType=Enum.RaycastFilterType.Exclude
+    rayParams.FilterDescendantsInstances={char}
+    rayParams.IgnoreWater=true
+    local hit=workspace:Raycast(root.Position+Vector3.new(0,1,0),
+        Vector3.new(0,-8,0),rayParams)
+    if not hit or not hit.Instance.CanCollide then return end
+    r6.safe=char:GetPivot()
+    r6.safeChar=char
+    r6.safeAt=now
+end
+local function chooseSafe(char,now)
+    if r6.safe and r6.safeChar==char and now-r6.safeAt<4 then
+        return r6.safe
+    end
+    return nil
+end
+local function unexpectedClassroom(root,anchor)
+    local center=Vector3.new(50.6816,3.7,117.8504)
+    return (root.Position-center).Magnitude<46
+        and (anchor.Position-center).Magnitude>65
+end
+local function tryReturn(char,hum,root,anchor,now,why)
+    if not anchor or not char or char~=player.Character or hum.Health<=0
+        or now-r6.lastRecovery<0.42 or ragdollTrip then return false end
+    if (root.Position-anchor.Position).Magnitude<12 then return false end
+    r6.lastRecovery=now
+    local ok=pcall(function()
+        recoverMovement(char,hum,root)
+        char:PivotTo(anchor*CFrame.new(0,1.5,0))
+        root.AssemblyAngularVelocity=Vector3.zero
+    end)
+    if ok then
+        r6.tpReturns+=1
+        r6Summary.Text=why.." / local return attempted"
+    end
+    return ok
+end
+
+-- Incoming request monitor mirrors the V3 event-driven Auto Decline M3,
+-- including the updated repeated-burst window. The shared watcher serves
+-- Auto Decline and Anti Grab without duplicate RemoteEvent listeners.
+local r6RemoteKinds={
+    SendRequestGui="request",GrabRequestGui="request",GrabbedGui="request",
+    CarryStarted="carry",Grabbed="carry",BeingCarried="carry",
+    TogglePrompts="prompt"
+}
+local function incoming(kind,...)
+    if not state.alive or not (r6Enabled.AutoDecline or r6Enabled.AntiGrab) then return end
+    local now=os.clock()
+    local argsCount=select("#",...)
+    if kind=="request" and freezeOn and argsCount==1 then
+        local other=select(1,...)
+        local char,hum,root=ownAvatar()
+        local locked=hum and (hum.PlatformStand or hum.WalkSpeed<1)
+            or root and root.Anchored
+        if not locked and typeof(other)=="Instance" and other:IsA("Player")
+            and now-(r6.outgoingFreeze[other] or -math.huge)<0.06 then
+            return
+        end
+    end
+    local char,hum,root=ownAvatar()
+    if char and carryingSomeone(char,hum) then return end
+    r6.incoming=now
+    r6.incomingCount+=1
+    if char and hum and root and not r6.grabHome then
+        local anchor=chooseSafe(char,now)
+        if not anchor and not hum.PlatformStand and not root.Anchored
+            and not isHeldByOther(char,hum,root) then
+            anchor=char:GetPivot()
+        end
+        if anchor then
+            -- Ordinary incoming request is not proof of a grab. Avoid
+            -- preventing 140 TP Walk during request/freeze spam.
+            local grabEvidence=isHeldByOther(char,hum,root)
+                or hum.PlatformStand or root.Anchored or kind=="carry"
+            if not r6.grabHome and r6Enabled.AntiGrab and grabEvidence then
+                r6.grabHome=anchor
+                r6.grabChar=char
+                r6.grabUntil=now+2.7
+            end
+        end
+    end
+    r6.eventTimes[#r6.eventTimes+1]=now
+    while #r6.eventTimes>0 and now-r6.eventTimes[1]>1.5 do
+        table.remove(r6.eventTimes,1)
+    end
+    if #r6.eventTimes>=2 then
+        r6.overlapUntil=math.max(r6.overlapUntil,now+4.5)
+    end
+    r6.activeUntil=math.max(r6.activeUntil,
+        now+(#r6.eventTimes>=2 and 4.5 or 2.0))
+    if r6Enabled.AutoDecline then
+        requestDecline(now)
+        if not r6Enabled.AntiGrab then requestStop(now) end
+        if kind=="prompt" and now-r6.lastPrompt>=0.2 then
+            r6.lastPrompt=now
+            local r=remoteNamed("TogglePrompts")
+            if r then pcall(function()r:FireServer(false)end) end
+        end
+    end
+    if r6Enabled.AntiGrab then
+        -- An incoming request alone is not proof of a grab; the tick
+        -- checks real held attributes or physics lock before escaping.
+        requestDecline(now)
+    end
+end
+local function forgetConnectionList(conns)
+    for _,c in pairs(conns) do
+        if c then pcall(function()c:Disconnect()end) end
+    end
+    table.clear(conns)
+end
+local function attachCharWatchers(char)
+    forgetConnectionList(r6.charWatchers)
+    if not char then return end
+    local hum=char:FindFirstChildOfClass("Humanoid")
+    local root=char:FindFirstChild("HumanoidRootPart")
+    if not hum or not root then return end
+    local attrNames={
+        Grabbed=true,IsGrabbed=true,BeingCarried=true,Held=true,
+        GrabbedByUserId=true,CarriedByUserId=true,
+        HeldByUserId=true,CarrierUserId=true
+    }
+    local function attrChanged(obj,name)
+        if not attrNames[name] or not state.alive then return end
+        local value=obj:GetAttribute(name)
+        if value==true or (tonumber(value) and tonumber(value)>0
+            and tonumber(value)~=player.UserId) then
+            incoming("carry")
+        end
+    end
+    for _,obj in ipairs({char,hum}) do
+        r6.charWatchers[#r6.charWatchers+1]=obj.AttributeChanged:Connect(function(name)
+            attrChanged(obj,name)
+        end)
+    end
+    -- Recheck direct physics changes when the game omits carry remotes.
+    for _,name in ipairs({"PlatformStand","WalkSpeed","Sit"}) do
+        r6.charWatchers[#r6.charWatchers+1]=
+            hum:GetPropertyChangedSignal(name):Connect(function()
+                if not state.alive then return end
+                if isHeldByOther(char,hum,root) then incoming("carry") end
+            end)
+    end
+end
+local function refreshWatchers()
+    forgetConnectionList(r6.watchers)
+    forgetConnectionList(r6.charWatchers)
+    table.clear(r6.knownRemotes)
+    if not state.alive or not (r6Enabled.AutoDecline or r6Enabled.AntiGrab) then
+        return
+    end
+    local function watch(inst)
+        if not inst:IsA("RemoteEvent") or r6.knownRemotes[inst] then return end
+        local kind=r6RemoteKinds[inst.Name]
+        if not kind then return end
+        r6.knownRemotes[inst]=true
+        r6.watchers[#r6.watchers+1]=inst.OnClientEvent:Connect(function(...)
+            incoming(kind,...)
+        end)
+    end
+    for _,v in ipairs(ReplicatedStorage:GetDescendants()) do watch(v) end
+    r6.watchers[#r6.watchers+1]=ReplicatedStorage.DescendantAdded:Connect(watch)
+    r6.watchers[#r6.watchers+1]=player.CharacterAdded:Connect(function(char)
+        r6.safe,r6.safeChar=nil,nil
+        r6.previous=nil
+        cancelGrab()
+        task.defer(function()
+            if state.alive then
+                char:WaitForChild("Humanoid",6)
+                attachCharWatchers(char)
+            end
+        end)
+    end)
+    r6.watchers[#r6.watchers+1]=player.AttributeChanged:Connect(function(name)
+        local value=player:GetAttribute(name)
+        if (name=="Grabbed" or name=="IsGrabbed" or name=="BeingCarried"
+            or name=="Held" or name=="GrabbedByUserId"
+            or name=="CarriedByUserId" or name=="CarrierUserId")
+            and (value==true or (tonumber(value)
+            and tonumber(value)>0 and tonumber(value)~=player.UserId)) then
+            incoming("carry")
+        end
+    end)
+    if player.Character then attachCharWatchers(player.Character) end
+end
+
+local function antiGrabTick(now,char,hum,root)
+    if not r6Enabled.AntiGrab or not char then return end
+    local physicalLock=hum.PlatformStand or root.Anchored
+        or hum:GetState()==Enum.HumanoidStateType.Physics
+    local held=isHeldByOther(char,hum,root)
+        or (physicalLock and now-r6.incoming<1.1
+        and not hum.SeatPart)
+    local home=r6.grabHome
+    if held and not home then
+        home=chooseSafe(char,now)
+        if home then
+            r6.grabHome=home
+            r6.grabChar=char
+            r6.grabUntil=now+3.0
+        end
+    end
+    if held then
+        r6.grabUntil=math.max(r6.grabUntil,now+1.8)
+        if now-r6.lastStop>=0.12 then
+            requestStop(now)
+            requestDecline(now)
+        end
+        if home and r6.grabChar==char and not r6.grabRequestSent then
+            -- VDX's single event-teleport escape. Unknown remotes are not
+            -- invoked: this is the exact EventInviteSystem path used in VDX.
+            local system=ReplicatedStorage:FindFirstChild("EventInviteSystem")
+            local evt=system and system:FindFirstChild("EventTeleportEvent")
+            if evt and evt:IsA("RemoteEvent") then
+                r6.grabRequestSent=true
+                r6.grabCount+=1
+                local epoch=r6.grabEpoch
+                local marked=evt:GetAttribute("VoidDivineRecoveryProtocol")
+                    =="VoidDivineRecoveryV1"
+                pcall(function()
+                    if marked then evt:FireServer("AntiGrabEscape")
+                    else evt:FireServer() end
+                end)
+                local origin=home
+                for _,delay in ipairs({0.18,0.34}) do
+                    task.delay(delay,function()
+                        if not state.alive or not r6Enabled.AntiGrab
+                            or r6.grabEpoch~=epoch or r6.grabHome~=origin
+                            or player.Character~=char then return end
+                        local _,h,r=ownAvatar()
+                        if not h or not r then return end
+                        local distant=(r.Position-origin.Position).Magnitude>95
+                        local classroom=unexpectedClassroom(r,origin)
+                        if classroom or (distant and h.MoveDirection.Magnitude<0.05) then
+                            tryReturn(char,h,r,origin,os.clock(),"ANTI GRAB")
+                        end
+                    end)
+                end
+            end
+        end
+        if physicalLock and not hum.SeatPart then
+            recoverMovement(char,hum,root)
+        end
+    end
+    if home and r6.grabChar==char and now<r6.grabUntil then
+        if unexpectedClassroom(root,home) then
+            tryReturn(char,hum,root,home,now,"ANTI GRAB")
+        end
+    elseif home and now>=r6.grabUntil then
+        cancelGrab()
+    end
+end
+local function antiTPandDeclineTick(now,char,hum,root)
+    if not char or not (r6Enabled.AntiTP or r6Enabled.AutoDecline) then return end
+    local locked=hum.PlatformStand or root.Anchored
+        or hum.WalkSpeed<1
+        or hum:GetState()==Enum.HumanoidStateType.Physics
+    local incomingRecent=now-r6.incoming<3.1
+    if r6Enabled.AutoDecline and incomingRecent then
+        local interval=now<r6.overlapUntil and 0.06 or 0.10
+        if now-r6.lastDecline>=interval then requestDecline(now) end
+        if not r6Enabled.AntiGrab then
+            if now-r6.lastStop>=interval then requestStop(now) end
+        end
+        if locked and not hum.SeatPart then recoverMovement(char,hum,root) end
+    end
+    local prior=r6.previous
+    if r6Enabled.AntiTP or (r6Enabled.AutoDecline and incomingRecent) then
+        local anchor=chooseSafe(char,now)
+        local dt=now-r6.previousAt
+        local displacement=prior and (root.Position-prior).Magnitude or 0
+        local speed=r6Enabled.TPWalk and 140 or math.max(16,hum.WalkSpeed)
+        local abrupt=prior and dt>0.005 and dt<0.30
+            and displacement>math.max(37,speed*dt+26)
+        local classroom=anchor and unexpectedClassroom(root,anchor)
+        local forced=anchor and abrupt
+            and (classroom or (locked and displacement>55)
+                or (incomingRecent and displacement>75))
+        if forced and not r6.grabHome and not ragdollTrip then
+            tryReturn(char,hum,root,anchor,now,
+                r6Enabled.AntiTP and "ANTI TP" or "AUTO DECLINE")
+        end
+    end
+    r6.previous=root.Position
+    r6.previousAt=now
+end
+local function refreshR6Status()
+    if not state.alive then return end
+    r6Statuses.TPWalk.Text=r6Enabled.TPWalk
+        and "TP Walk: 140 / movement enabled" or "TP Walk: OFF"
+    r6Statuses.AutoDecline.Text=r6Enabled.AutoDecline
+        and ("ON | events "..r6.incomingCount.." | declines "..r6.declines)
+        or "Auto Decline: OFF"
+    r6Statuses.AntiTP.Text=r6Enabled.AntiTP
+        and ("ON | return attempts "..r6.tpReturns)
+        or "Anti TP: OFF"
+    r6Statuses.AntiGrab.Text=r6Enabled.AntiGrab
+        and ("ON | grab escapes "..r6.grabCount)
+        or "Anti Grab: OFF"
+    r6Summary.Text=("V3 Defense | events %d | decline %d | stop %d\n"
+        .."Grab rescues %d | local position returns %d"):format(
+        r6.incomingCount,r6.declines,r6.stops,r6.grabCount,r6.tpReturns)
+end
+local function r6Heartbeat(dt)
+    if not state.alive then return end
+    local now=os.clock()
+    local char,hum,root=ownAvatar()
+    if not char then
+        r6.previous=nil
+        return
+    end
+    if now-r6.lastSample>=0.025 then
+        r6.lastSample=now
+        if r6Enabled.AutoDecline or r6Enabled.AntiTP then
+            antiTPandDeclineTick(now,char,hum,root)
+        end
+        if r6Enabled.AntiGrab then antiGrabTick(now,char,hum,root) end
+    end
+    if (r6Enabled.AntiTP or r6Enabled.AutoDecline or r6Enabled.AntiGrab)
+        and now-r6.lastCheckpoint>=0.14 then
+        r6.lastCheckpoint=now
+        safeCheckpoint(char,hum,root,now)
+    end
+    if r6Enabled.TPWalk and not ragdollTrip
+        and not (r6.grabHome and r6.grabChar==char and os.clock()<r6.grabUntil)
+        and (not r6Enabled.AntiGrab or not isHeldByOther(char,hum,root))
+        and not hum.Sit and not hum.SeatPart and not hum.PlatformStand
+        and not root.Anchored then
+        local direction=hum.MoveDirection
+        local horizontal=Vector3.new(direction.X,0,direction.Z)
+        if horizontal.Magnitude>0.05 then
+            local boost=math.max(0,140-math.max(0,hum.WalkSpeed))
+            local distance=boost*math.clamp(dt,0,0.05)
+            if distance>0 then
+                pcall(function()
+                    root.CFrame=root.CFrame+horizontal.Unit*distance
+                end)
+            end
+        end
+    end
+    if now-r6.lastPaint>=0.6 then
+        r6.lastPaint=now
+        refreshR6Status()
+    end
+end
+local function updateR6Heartbeat()
+    local any=false
+    for _,enabled in pairs(r6Enabled) do if enabled then any=true;break end end
+    if any and state.alive and not r6.heartbeat then
+        r6.heartbeat=RunService.Heartbeat:Connect(r6Heartbeat)
+    elseif (not any or not state.alive) and r6.heartbeat then
+        r6.heartbeat:Disconnect()
+        r6.heartbeat=nil
+    end
+end
+local function r6SetFlag(name,on)
+    if not state.alive or r6Enabled[name]==nil then return end
+    r6Enabled[name]=on==true
+    local b=r6Buttons[name]
+    b.Text=r6Enabled[name] and "ON" or "OFF"
+    b.BackgroundColor3=r6Enabled[name] and palette.green or palette.field
+    b.TextColor3=r6Enabled[name] and palette.backdrop or palette.text
+    if name=="AntiGrab" and not on then cancelGrab() end
+    if name=="AntiTP" and not on then r6.previous=nil end
+    if name=="AutoDecline" or name=="AntiGrab" then
+        refreshWatchers()
+        if not r6Enabled.AutoDecline and not r6Enabled.AntiGrab then
+            r6.incoming=-math.huge
+            r6.activeUntil=-math.huge
+            table.clear(r6.eventTimes)
+        end
+    end
+    updateR6Heartbeat()
+    refreshR6Status()
+end
+for _,name in ipairs({"TPWalk","AutoDecline","AntiTP","AntiGrab"}) do
+    local key=name
+    link(r6Buttons[key].Activated,function()
+        r6SetFlag(key,not r6Enabled[key])
+    end)
+end
+local function r6Shutdown()
+    for name in pairs(r6Enabled) do r6Enabled[name]=false end
+    updateR6Heartbeat()
+    forgetConnectionList(r6.watchers)
+    forgetConnectionList(r6.charWatchers)
+    cancelGrab()
+end
+refreshR6Status()
+
 -- Drags only from the title bar so clicking the field/button never jumps the UI.
 local dragging = false
 local dragStart, originalPosition, dragInput
@@ -951,7 +1518,7 @@ link(toggle.Activated,function() setBlock(not state.blockOn) end)
 
 -- V3-style all-player freeze using the main hub CarryRequest protocol.
 -- One bounded scheduler: first-contact all eligible; then retry. No extra spam.
-local freezeOn=false
+freezeOn=false
 local freezeLink=nil
 local credits,rate,cap=30,30,30
 local lastBudget=os.clock()
@@ -982,7 +1549,11 @@ local function sendFreeze(p,now,remote)
         local ok=pcall(function()
             remote:FireServer(p,1,0,1,0,180,0)
         end)
-        if ok then success=true;requests+=1 end
+        if ok then
+            success=true
+            requests+=1
+            r6.outgoingFreeze[p]=now
+        end
     end
     if success then contacted[p]=true end
     return success
@@ -1097,6 +1668,7 @@ function state.shutdown()
     state.blockToken+=1
     freezeOn=false
     if freezeLink then freezeLink:Disconnect();freezeLink=nil end
+    r6Shutdown()
     for _,conn in ipairs(state.connections) do
         pcall(function() conn:Disconnect() end)
     end
@@ -1127,5 +1699,5 @@ link(unloadMini.Activated,function()
     state.shutdown()
 end)
 refreshToggle()
-print("[MINI TOOLS R5] Loaded for @"..player.Name
-    .." / Round launcher + resize + V3 Anti Ragdoll ready")
+print("[MINI TOOLS R6] Loaded for @"..player.Name
+    .." / TP Walk 140 + V3 Auto Decline + Anti TP / Grab ready")
