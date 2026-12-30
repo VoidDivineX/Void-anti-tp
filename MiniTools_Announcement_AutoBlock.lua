@@ -1,5 +1,5 @@
 -- MINI TOOLS / Announcements + Auto Block
--- Standalone compact UI, no whitelist and no clan or other hub access gate.
+-- Standalone compact UI with explicit 3-user access gate and protected-player Safe List.
 -- Uses the same announcement and block remotes as the full hub.
 -- Remote responses are server-controlled and not guaranteed.
 
@@ -10,9 +10,9 @@ local UserInputService = game:GetService("UserInputService")
 local player = Players.LocalPlayer
 if not player then return end
 -- Exact USERNAMES only; display names do not grant access.
-local ACCESS={tmkmakerloui=true,suley596=true}
+local ACCESS={tmkmakerloui=true,suley596=true,kaximbojorge=true}
 if not ACCESS[player.Name:lower()] then
-    warn("[MINI TOOLS] Denied: only TMKMakerloui and suley596 are allowed.")
+    warn("[MINI TOOLS] Denied: only TMKMakerloui, suley596 and kaximbojorge are allowed.")
     return
 end
 
