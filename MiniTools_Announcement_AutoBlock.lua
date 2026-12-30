@@ -9,20 +9,20 @@ local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 local player = Players.LocalPlayer
 if not player then return end
--- MINI TOOLS R3 / 3-USER ACCESS: real Roblox usernames only.
+-- MINI TOOLS R7 / FIVE authorized real Roblox usernames only.
 -- Print the detected username so an old auto-executed script is easy to spot.
-local ACCESS={tmkmakerloui=true,suley596=true,kaximbojorge=true,itzme_alex1214=true}
+local ACCESS={tmkmakerloui=true,suley596=true,kaximbojorge=true,itzme_alex1214=true,jemyynew0=true}
 local actualName=tostring(player.Name or ""):lower()
-print("[MINI TOOLS R6] Checking @"..tostring(player.Name)
-    .." | Allowed: TMKMakerloui, suley596, kaximbojorge, itzme_alex1214")
+print("[MINI TOOLS R7] Checking @"..tostring(player.Name)
+    .." | Allowed: TMKMakerloui, suley596, kaximbojorge, itzme_alex1214, Jemyynew0")
 if not ACCESS[actualName] then
-    warn("[MINI TOOLS R6] ACCESS DENIED for real username @"
+    warn("[MINI TOOLS R7] ACCESS DENIED for real username @"
         ..tostring(player.Name)
-        ..". Allowed: TMKMakerloui, suley596, kaximbojorge, itzme_alex1214"
+        ..". Allowed: TMKMakerloui, suley596, kaximbojorge, itzme_alex1214, Jemyynew0"
         ..". Display names do not count.")
     return
 end
-print("[MINI TOOLS R6] ACCESS GRANTED to @"..tostring(player.Name))
+print("[MINI TOOLS R7] ACCESS GRANTED to @"..tostring(player.Name))
 
 local shared = _G
 pcall(function()
