@@ -83,4 +83,14 @@ end
 local _src=table.concat(_out)
 local _fn,_err=(loadstring or load)(_src)
 if not _fn then error('[VDX_R7_20261229] Decode failed: '..tostring(_err),0) end
-return _fn()
+local _ok,_result=pcall(_fn)
+if not _ok then
+    pcall(function()
+        local p=game:GetService("Players").LocalPlayer
+        local g=p and p:FindFirstChildOfClass("PlayerGui")
+        local intro=g and g:FindFirstChild("VoidDivineV1Intro")
+        if intro then intro:Destroy() end
+    end)
+    error("[VDX DIRECT V4 RUNTIME] "..tostring(_result),0)
+end
+return _result
