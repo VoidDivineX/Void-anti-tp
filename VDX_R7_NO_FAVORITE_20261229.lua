@@ -1,14 +1,14 @@
 -- VDX PRIME R7 | Freeze Fusion + native Favorite Item prompt guard
 local BUILD="VDX_R7_NO_FAVORITE_20261229"
-local URL="https://raw.githubusercontent.com/VoidSlayerXX/Void-anti-tp/a5847d49dc97aef6a8c5526db558b0b156ec3400/VDXPrime_R7_Godmode_Hitbox_Home_UI_20261229.lua"
+local URL="https://raw.githubusercontent.com/VoidDivineX/Void-anti-tp/16bd1b5195a3b0cacd16e5033b8cb89d93c0d93c/VDXPrime_R7_Godmode_Hitbox_Home_UI_20261229.lua"
 print("["..BUILD.."] Fresh loader started")
 local stamp=tostring(os.time()).."-"..tostring(math.floor(os.clock()*100000))
 local ok,source=pcall(function() return game:HttpGet(URL.."?v="..stamp) end)
 if not ok or type(source)~="string" then
     error("["..BUILD.."] Source fetch failed: "..tostring(source),0)
 end
-if not source:find("local _limit=382660",1,true) then
-    error("["..BUILD.."] Unexpected cached source, expected 382660",0)
+if not source:find("local _limit=385618",1,true) then
+    error("["..BUILD.."] Unexpected cached source, expected 385618",0)
 end
 print("["..BUILD.."] Verified updated source; starting")
 local fn,err=(loadstring or load)(source)
