@@ -1,6 +1,6 @@
 -- MINI TOOLS R2 | V3-inspired Freeze + multi-player Safe List
-local BUILD="MINI_TOOLS_R3_THREE_USERS_20261230"
-local URL="https://raw.githubusercontent.com/VoidSlayerXX/Void-anti-tp/38273ac0ce9cc8bb4b47ab3fee29d874084d1b62/MiniTools_3UserAccess_Fresh_20261230.lua"
+local BUILD="MINI_TOOLS_R4_ANTIRAGDOLL_20261230"
+local URL="https://raw.githubusercontent.com/VoidSlayerXX/Void-anti-tp/2a766e18956e7ba78160bd316fb09609b2d1ffed/MiniTools_V3_AntiRagdoll_3Users_20261230.lua"
 local stamp=tostring(os.time()).."-"..tostring(math.floor(os.clock()*100000))
 local ok,code=pcall(function()return game:HttpGet(URL.."?v="..stamp)end)
 if not ok or type(code)~="string" then
@@ -8,6 +8,10 @@ if not ok or type(code)~="string" then
 end
 if not code:find('local ACCESS={tmkmakerloui=true,suley596=true,kaximbojorge=true}',1,true) then
     error("["..BUILD.."] Cached/invalid source - authorized gate missing",0)
+end
+if not code:find('Name="AntiRagdollToggle"',1,true)
+    or not code:find("local HIT_THRESHOLD=8",1,true) then
+    error("Mini Tools R4 missing 8-hit Anti Ragdoll",0)
 end
 local fn,err=(loadstring or load)(code)
 if type(fn)~="function" then
