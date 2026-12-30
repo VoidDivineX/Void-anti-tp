@@ -465,8 +465,11 @@ local function ragdollState(message)
         .."/"..HIT_THRESHOLD.."  |  "..message
 end
 local function cleanupRagdollSignals()
-    for _,connection in ipairs({
-        ragdollHealthLink,ragdollCharacterLink,ragdollCheckLink
+    -- pairs with named keys also disconnects signals when HealthChanged
+    -- was not bound yet (ipairs silently stops at its first nil entry).
+    for _,connection in pairs({
+        health=ragdollHealthLink,spawn=ragdollCharacterLink,
+        sample=ragdollCheckLink
     }) do
         if connection then
             pcall(function()connection:Disconnect()end)
