@@ -16,5 +16,11 @@ if type(run)~="function" then
     warn("["..BUILD.."] Lua compiler error: "..tostring(compileError))
     error("["..BUILD.."] Compile failed: "..tostring(compileError),0)
 end
-print("["..BUILD.."] Decoder compiled successfully; starting VDX")
-return run()
+print("["..BUILD.."] Bootstrap compiled; compiling decoded VDX...")
+local started,output=pcall(run)
+if not started then
+    warn("["..BUILD.."] Decoded source failed: "..tostring(output))
+    error("["..BUILD.."] Decode/start failed: "..tostring(output),0)
+end
+print("["..BUILD.."] VDX decoded and executed without compiler error")
+return output
