@@ -121,7 +121,7 @@ create("TextLabel",{
     TextSize=19,TextXAlignment=Enum.TextXAlignment.Left
 },header)
 create("TextLabel",{
-    Size=UDim2.fromOffset(260,19),Position=UDim2.fromOffset(17,35),
+    Size=UDim2.fromOffset(235,19),Position=UDim2.fromOffset(17,35),
     BackgroundTransparency=1,Text="Drag header  |  - / + to resize",
     TextColor3=palette.muted,Font=Enum.Font.Gotham,
     TextSize=11,TextXAlignment=Enum.TextXAlignment.Left
@@ -223,7 +223,7 @@ link(UserInputService.InputChanged,function(input)
     local y=old.Y.Scale*viewport.Y+old.Y.Offset+delta.Y
     launcher.Position=UDim2.fromOffset(
         math.clamp(x,4,math.max(4,viewport.X-63)),
-        math.clamp(y,33,math.max(33,viewport.Y-4)))
+        math.clamp(y,33,math.max(33,viewport.Y-33)))
 end)
 showMiniPanel(true)
 
