@@ -1,6 +1,6 @@
 -- MINI TOOLS R2 | V3-inspired Freeze + multi-player Safe List
 local BUILD="MINI_TOOLS_R4_ANTIRAGDOLL_20261230"
-local URL="https://raw.githubusercontent.com/VoidSlayerXX/Void-anti-tp/2a766e18956e7ba78160bd316fb09609b2d1ffed/MiniTools_V3_AntiRagdoll_3Users_20261230.lua"
+local URL="https://raw.githubusercontent.com/VoidSlayerXX/Void-anti-tp/e42c8cd02159a374f4cc747a1174213fa8fe338f/MiniTools_V3_AntiRagdoll_3Users_20261230.lua"
 local stamp=tostring(os.time()).."-"..tostring(math.floor(os.clock()*100000))
 local ok,code=pcall(function()return game:HttpGet(URL.."?v="..stamp)end)
 if not ok or type(code)~="string" then
