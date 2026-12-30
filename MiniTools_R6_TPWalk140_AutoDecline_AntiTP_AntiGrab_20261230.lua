@@ -835,6 +835,9 @@ link(ragdollToggle.Activated,function()
     setRagdoll(not ragdollOn)
 end)
 
+-- The Freeze sender is declared below; incoming defense also references it.
+-- Forward-declare so the two systems share the same state, not a global.
+local freezeOn=false
 -- MINI TOOLS R6 | VDX self-defense and movement modules.
 -- Each feature has its own ON/OFF switch, but one bounded heartbeat drives
 -- monitoring. Nothing anchors the avatar on every frame. Responses from the
@@ -1071,7 +1074,11 @@ local function incoming(kind,...)
             anchor=char:GetPivot()
         end
         if anchor then
-            if not r6.grabHome and r6Enabled.AntiGrab then
+            -- Ordinary incoming request is not proof of a grab. Avoid
+            -- preventing 140 TP Walk during request/freeze spam.
+            local grabEvidence=isHeldByOther(char,hum,root)
+                or hum.PlatformStand or root.Anchored or kind=="carry"
+            if not r6.grabHome and r6Enabled.AntiGrab and grabEvidence then
                 r6.grabHome=anchor
                 r6.grabChar=char
                 r6.grabUntil=now+2.7
@@ -1320,7 +1327,8 @@ local function r6Heartbeat(dt)
         r6.lastCheckpoint=now
         safeCheckpoint(char,hum,root,now)
     end
-    if r6Enabled.TPWalk and not ragdollTrip and not r6.grabHome
+    if r6Enabled.TPWalk and not ragdollTrip
+        and not (r6.grabHome and r6.grabChar==char and os.clock()<r6.grabUntil)
         and (not r6Enabled.AntiGrab or not isHeldByOther(char,hum,root))
         and not hum.Sit and not hum.SeatPart and not hum.PlatformStand
         and not root.Anchored then
@@ -1510,7 +1518,7 @@ link(toggle.Activated,function() setBlock(not state.blockOn) end)
 
 -- V3-style all-player freeze using the main hub CarryRequest protocol.
 -- One bounded scheduler: first-contact all eligible; then retry. No extra spam.
-local freezeOn=false
+freezeOn=false
 local freezeLink=nil
 local credits,rate,cap=30,30,30
 local lastBudget=os.clock()
