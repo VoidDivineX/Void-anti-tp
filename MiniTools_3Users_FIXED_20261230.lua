@@ -1,6 +1,6 @@
 -- MINI TOOLS R3 / FRESH ACCESS FIX / THREE USERS
 local BUILD="MINI_TOOLS_R4_ANTIRAGDOLL_20261230"
-local URL="https://raw.githubusercontent.com/VoidSlayerXX/Void-anti-tp/2a766e18956e7ba78160bd316fb09609b2d1ffed/MiniTools_V3_AntiRagdoll_3Users_20261230.lua"
+local URL="https://raw.githubusercontent.com/VoidSlayerXX/Void-anti-tp/e42c8cd02159a374f4cc747a1174213fa8fe338f/MiniTools_V3_AntiRagdoll_3Users_20261230.lua"
 print("["..BUILD.."] Fetching fresh R3 from new URL")
 local seed=tostring(os.time()).."-"..tostring(math.floor(os.clock()*100000))
 local ok,source=pcall(function()
