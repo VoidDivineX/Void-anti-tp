@@ -1,24 +1,25 @@
--- VDX R7 REGISTER REBUILD R2 | pinned source, isolated Walk Speed UI
-local BUILD="VDX_REGISTER_REBUILD_R2_20261230"
-local RAW="https://raw.githubusercontent.com/VoidDivineX/Void-anti-tp/950fe78dee0481177e763560e68dce4ee8a041b8/VDXPrime_R7_REGISTER_REBUILD_R2_20261230.lua"
-print("["..BUILD.."] Fetching pinned fixed build...")
+-- VDX R7 R3 NO CLASSROOM | automatic teleports removed
+local BUILD="VDX_R7_NO_CLASSROOM_R3_20261230"
+local URL="https://raw.githubusercontent.com/VoidDivineX/Void-anti-tp/3a1295ca3ae990703c8dfd20268a68470a6e820b/VDXPrime_R7_NO_CLASSROOM_R3_20261230.lua"
 local nonce=tostring(os.time()).."-"..tostring(math.floor(os.clock()*100000))
-local ok,code=pcall(function()return game:HttpGet(RAW.."?r2="..nonce)end)
-if not ok or type(code)~="string" then
-    error("["..BUILD.."] Fetch error: "..tostring(code),0)
+print("["..BUILD.."] Fetching pinned build")
+local ok,src=pcall(function()
+    return game:HttpGet(URL.."?noclass="..nonce)
+end)
+if not ok or type(src)~="string" then
+    error("["..BUILD.."] HTTP fetch failed: "..tostring(src),0)
 end
-if not code:find("local _limit=408889",1,true) then
-    error("["..BUILD.."] Wrong or cached source - expected R2 408889-byte build",0)
+if not src:find("local _limit=396039",1,true) then
+    error("["..BUILD.."] Expected R3 source not received; cache/version issue",0)
 end
-print("["..BUILD.."] Pinned source verified. Loading...")
-local fn,why=(loadstring or load)(code)
-if type(fn)~="function" then
-    error("["..BUILD.."] Outer compile: "..tostring(why),0)
+local compile,reason=(loadstring or load)(src)
+if type(compile)~="function" then
+    error("["..BUILD.."] Outer compile error: "..tostring(reason),0)
 end
-local ran,result=pcall(fn)
-if not ran then
-    warn("["..BUILD.."] Lua runtime/decode error: "..tostring(result))
+local executed,result=pcall(compile)
+if not executed then
+    warn("["..BUILD.."] Runtime/decode error: "..tostring(result))
     error("["..BUILD.."] "..tostring(result),0)
 end
-print("["..BUILD.."] Startup returned normally")
+print("["..BUILD.."] Script returned normally")
 return result
