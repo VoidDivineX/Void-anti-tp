@@ -1,4 +1,4 @@
--- MINI TOOLS R4 / Announcements + Auto Block + Freeze + V3 8-Hit Anti Ragdoll
+-- MINI TOOLS R5 / Movable floating launcher + resizable rounded UI + V3 Anti Ragdoll
 -- Standalone compact UI with explicit 3-user access gate and protected-player Safe List.
 -- Uses the same announcement and block remotes as the full hub.
 -- Remote responses are server-controlled and not guaranteed.
@@ -32,7 +32,11 @@ pcall(function()
     end
 end)
 
-local KEY = "__MINI_TOOLS_ANNOUNCE_BLOCK_R4"
+local KEY = "__MINI_TOOLS_ANNOUNCE_BLOCK_R5"
+local olderR4=shared["__MINI_TOOLS_ANNOUNCE_BLOCK_R4"]
+if type(olderR4)=="table" and type(olderR4.shutdown)=="function" then
+    pcall(olderR4.shutdown)
+end
 local olderR3=shared["__MINI_TOOLS_ANNOUNCE_BLOCK_R3"]
 if type(olderR3)=="table" and type(olderR3.shutdown)=="function" then
     pcall(olderR3.shutdown)
@@ -95,13 +99,15 @@ if not parentOK then gui.Parent=player:WaitForChild("PlayerGui") end
 local window = create("Frame",{
     Name="MiniToolsWindow",
     Size=UDim2.fromOffset(400,545),
-    Position=UDim2.new(0.5,-200,0.5,-272),
+    Position=UDim2.fromScale(0.5,0.5),
+    AnchorPoint=Vector2.new(0.5,0.5),
     BackgroundColor3=palette.backdrop,
     BorderSizePixel=0,
     Active=true
 },gui)
-rounded(window,17)
-create("UIStroke",{Color=palette.border,Thickness=1,Transparency=0.25},window)
+rounded(window,21)
+create("UIStroke",{Color=palette.border,Thickness=1.2,Transparency=0.12},window)
+local windowUIScale=create("UIScale",{Scale=1},window)
 
 local header = create("Frame",{
     Name="DragHeader",Size=UDim2.new(1,0,0,60),
@@ -109,24 +115,117 @@ local header = create("Frame",{
     BackgroundTransparency=1,Active=true
 },window)
 create("TextLabel",{
-    Size=UDim2.fromOffset(292,25),Position=UDim2.fromOffset(17,10),
+    Size=UDim2.fromOffset(205,25),Position=UDim2.fromOffset(17,10),
     BackgroundTransparency=1,Text="MINI TOOLS",
     TextColor3=palette.text,Font=Enum.Font.GothamBold,
     TextSize=19,TextXAlignment=Enum.TextXAlignment.Left
 },header)
 create("TextLabel",{
-    Size=UDim2.fromOffset(300,19),Position=UDim2.fromOffset(17,35),
-    BackgroundTransparency=1,Text="Announcement / Block / Freeze / Ragdoll",
+    Size=UDim2.fromOffset(235,19),Position=UDim2.fromOffset(17,35),
+    BackgroundTransparency=1,Text="Drag header  |  - / + to resize",
     TextColor3=palette.muted,Font=Enum.Font.Gotham,
     TextSize=11,TextXAlignment=Enum.TextXAlignment.Left
 },header)
 local close = create("TextButton",{
-    Size=UDim2.fromOffset(34,34),Position=UDim2.new(1,-50,0,12),
-    BackgroundColor3=palette.panel,
-    BorderSizePixel=0,Text="X",
+    Name="HideMiniTools",Size=UDim2.fromOffset(33,33),
+    Position=UDim2.new(1,-45,0,12),
+    BackgroundColor3=palette.panel,BorderSizePixel=0,Text="X",
     TextColor3=palette.text,Font=Enum.Font.GothamBold,TextSize=13
 },header)
-rounded(close,10)
+rounded(close,12)
+local smaller=create("TextButton",{
+    Name="MiniSizeSmaller",Position=UDim2.new(1,-129,0,12),
+    Size=UDim2.fromOffset(33,33),BackgroundColor3=palette.panel,
+    BorderSizePixel=0,Text="-",TextColor3=palette.text,
+    Font=Enum.Font.GothamBold,TextSize=17,AutoButtonColor=true
+},header)
+rounded(smaller,12)
+local bigger=create("TextButton",{
+    Name="MiniSizeBigger",Position=UDim2.new(1,-87,0,12),
+    Size=UDim2.fromOffset(33,33),BackgroundColor3=palette.panel,
+    BorderSizePixel=0,Text="+",TextColor3=palette.text,
+    Font=Enum.Font.GothamBold,TextSize=17,AutoButtonColor=true
+},header)
+rounded(bigger,12)
+local windowScale=type(shared.__MINI_TOOLS_UI_SCALE)=="number"
+    and shared.__MINI_TOOLS_UI_SCALE or 1
+local function resizeWindow(desired)
+    local camera=workspace.CurrentCamera
+    local viewport=camera and camera.ViewportSize or Vector2.new(1280,720)
+    local maxFit=math.min(1.25,(viewport.X-20)/400,(viewport.Y-48)/545)
+    local limit=math.max(0.58,maxFit)
+    windowScale=math.clamp(tonumber(desired) or 1,0.58,limit)
+    windowUIScale.Scale=windowScale
+    shared.__MINI_TOOLS_UI_SCALE=windowScale
+end
+link(smaller.Activated,function()
+    if state.alive then resizeWindow(windowScale-0.10) end
+end)
+link(bigger.Activated,function()
+    if state.alive then resizeWindow(windowScale+0.10) end
+end)
+resizeWindow(windowScale)
+-- Floating round button is outside the scaled window, so remains clickable
+-- when the main panel is hidden, resized, or moved away.
+local launcher=create("TextButton",{
+    Name="MiniFloatingRoundToggle",
+    Size=UDim2.fromOffset(59,59),
+    Position=UDim2.new(0,18,0.55,0),
+    AnchorPoint=Vector2.new(0,0.5),
+    BackgroundColor3=palette.backdrop,BorderSizePixel=0,
+    Text="MINI",TextColor3=palette.accent,
+    Font=Enum.Font.GothamBlack,TextSize=13,
+    AutoButtonColor=false,Active=true,ZIndex=25,
+},gui)
+create("UICorner",{CornerRadius=UDim.new(1,0)},launcher)
+create("UIStroke",{Color=palette.accent,Thickness=1.8,Transparency=0.08},launcher)
+local function showMiniPanel(on)
+    if not state.alive then return end
+    window.Visible=on and true or false
+    launcher.Text=on and "-" or "MINI"
+end
+link(close.Activated,function()showMiniPanel(false)end)
+link(launcher.Activated,function()
+    if state.launcherMoved then
+        state.launcherMoved=false
+        return
+    end
+    showMiniPanel(not window.Visible)
+end)
+local launcherDragging=false
+local launcherTouch,launcherOrigin,launcherStart
+link(launcher.InputBegan,function(input)
+    if input.UserInputType~=Enum.UserInputType.MouseButton1
+        and input.UserInputType~=Enum.UserInputType.Touch then return end
+    launcherDragging=true
+    state.launcherMoved=false
+    launcherTouch=input.UserInputType==Enum.UserInputType.Touch and input or nil
+    launcherOrigin=Vector2.new(input.Position.X,input.Position.Y)
+    launcherStart=launcher.Position
+    link(input.Changed,function()
+        if input.UserInputState==Enum.UserInputState.End then
+            launcherDragging=false
+        end
+    end)
+end)
+link(UserInputService.InputChanged,function(input)
+    if not launcherDragging or not state.alive or not launcherOrigin then return end
+    if input.UserInputType~=Enum.UserInputType.MouseMovement
+        and input~=launcherTouch then return end
+    local point=Vector2.new(input.Position.X,input.Position.Y)
+    local delta=point-launcherOrigin
+    if delta.Magnitude>7 then state.launcherMoved=true end
+    if not state.launcherMoved then return end
+    local viewport=workspace.CurrentCamera and workspace.CurrentCamera.ViewportSize
+        or Vector2.new(1280,720)
+    local old=launcherStart
+    local x=old.X.Scale*viewport.X+old.X.Offset+delta.X
+    local y=old.Y.Scale*viewport.Y+old.Y.Offset+delta.Y
+    launcher.Position=UDim2.fromOffset(
+        math.clamp(x,4,math.max(4,viewport.X-63)),
+        math.clamp(y,33,math.max(33,viewport.Y-33)))
+end)
+showMiniPanel(true)
 
 create("Frame",{
     Size=UDim2.new(1,-32,0,1),Position=UDim2.fromOffset(16,64),
@@ -438,13 +537,22 @@ rounded(ragdollStatus,12)
 create("UIPadding",{PaddingLeft=UDim.new(0,13),
     PaddingRight=UDim.new(0,12)},ragdollStatus)
 local ragdollHelp=create("TextLabel",{
-    Position=UDim2.fromOffset(0,261),Size=UDim2.new(1,0,0,116),
+    Position=UDim2.fromOffset(0,261),Size=UDim2.new(1,0,0,110),
     BackgroundTransparency=1,TextWrapped=true,
-    Text="The counter uses real Humanoid HP drops, not just hit animations. A server may override local teleport and recovery. Switching OFF or closing Mini Tools cancels pending returns.",
+    Text="The counter uses real Humanoid HP drops, not just hit animations. Server rules may override recovery. Hiding Mini Tools keeps enabled features running. Unload stops everything.",
     TextColor3=palette.muted,Font=Enum.Font.Gotham,
     TextSize=11,TextXAlignment=Enum.TextXAlignment.Left,
     TextYAlignment=Enum.TextYAlignment.Top
 },defensePage)
+local unloadMini=create("TextButton",{
+    Name="MiniToolsUnloadButton",
+    Position=UDim2.fromOffset(0,382),Size=UDim2.new(1,0,0,32),
+    BackgroundColor3=palette.panel,BorderSizePixel=0,
+    Text="UNLOAD MINI TOOLS",TextColor3=palette.text,
+    Font=Enum.Font.GothamBold,TextSize=11,
+    AutoButtonColor=true
+},defensePage)
+rounded(unloadMini,12)
 
 local ragdollOn=false
 local ragdollEpoch=0
@@ -1002,6 +1110,22 @@ function state.shutdown()
     if state.gui then pcall(function() state.gui:Destroy() end) end
     if shared[KEY]==state then shared[KEY]=nil end
 end
-link(close.Activated,state.shutdown)
+local unloadConfirmUntil=-math.huge
+link(unloadMini.Activated,function()
+    if not state.alive then return end
+    local now=os.clock()
+    if now>unloadConfirmUntil then
+        unloadConfirmUntil=now+3
+        unloadMini.Text="PRESS AGAIN TO UNLOAD"
+        task.delay(3.1,function()
+            if state.alive and unloadMini.Parent and os.clock()>unloadConfirmUntil then
+                unloadMini.Text="UNLOAD MINI TOOLS"
+            end
+        end)
+        return
+    end
+    state.shutdown()
+end)
 refreshToggle()
-print("[MINI TOOLS R4] Loaded for @"..player.Name.." / Freeze + V3 8-hit Anti Ragdoll ready")
+print("[MINI TOOLS R5] Loaded for @"..player.Name
+    .." / Round launcher + resize + V3 Anti Ragdoll ready")
