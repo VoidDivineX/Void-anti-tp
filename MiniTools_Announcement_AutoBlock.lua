@@ -1,4 +1,4 @@
--- MINI TOOLS / Announcements + Auto Block
+-- MINI TOOLS R4 / Announcements + Auto Block + Freeze + V3 8-Hit Anti Ragdoll
 -- Standalone compact UI with explicit 3-user access gate and protected-player Safe List.
 -- Uses the same announcement and block remotes as the full hub.
 -- Remote responses are server-controlled and not guaranteed.
@@ -9,12 +9,20 @@ local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 local player = Players.LocalPlayer
 if not player then return end
--- Exact USERNAMES only; display names do not grant access.
+-- MINI TOOLS R3 / 3-USER ACCESS: real Roblox usernames only.
+-- Print the detected username so an old auto-executed script is easy to spot.
 local ACCESS={tmkmakerloui=true,suley596=true,kaximbojorge=true}
-if not ACCESS[player.Name:lower()] then
-    warn("[MINI TOOLS] Denied: only TMKMakerloui, suley596 and kaximbojorge are allowed.")
+local actualName=tostring(player.Name or ""):lower()
+print("[MINI TOOLS R3] Checking @"..tostring(player.Name)
+    .." | Allowed users: TMKMakerloui, suley596, kaximbojorge")
+if not ACCESS[actualName] then
+    warn("[MINI TOOLS R3] ACCESS DENIED for real username @"
+        ..tostring(player.Name)
+        ..". Allowed: TMKMakerloui, suley596, kaximbojorge"
+        ..". Display names do not count.")
     return
 end
+print("[MINI TOOLS R3] ACCESS GRANTED to @"..tostring(player.Name))
 
 local shared = _G
 pcall(function()
@@ -24,10 +32,18 @@ pcall(function()
     end
 end)
 
-local KEY = "__MINI_TOOLS_ANNOUNCE_BLOCK_R2"
+local KEY = "__MINI_TOOLS_ANNOUNCE_BLOCK_R4"
+local olderR3=shared["__MINI_TOOLS_ANNOUNCE_BLOCK_R3"]
+if type(olderR3)=="table" and type(olderR3.shutdown)=="function" then
+    pcall(olderR3.shutdown)
+end
 local previous=shared["__MINI_TOOLS_ANNOUNCE_BLOCK_R1"]
 if type(previous)=="table" and type(previous.shutdown)=="function" then
     pcall(previous.shutdown)
+end
+local previousR2=shared["__MINI_TOOLS_ANNOUNCE_BLOCK_R2"]
+if type(previousR2)=="table" and type(previousR2.shutdown)=="function" then
+    pcall(previousR2.shutdown)
 end
 if type(shared[KEY]) == "table" and type(shared[KEY].shutdown) == "function" then
     pcall(shared[KEY].shutdown)
@@ -100,7 +116,7 @@ create("TextLabel",{
 },header)
 create("TextLabel",{
     Size=UDim2.fromOffset(300,19),Position=UDim2.fromOffset(17,35),
-    BackgroundTransparency=1,Text="Announcement / Auto Block / Freeze",
+    BackgroundTransparency=1,Text="Announcement / Block / Freeze / Ragdoll",
     TextColor3=palette.muted,Font=Enum.Font.Gotham,
     TextSize=11,TextXAlignment=Enum.TextXAlignment.Left
 },header)
@@ -210,25 +226,38 @@ local safePage=create("Frame",{
 },window)
 local function tab(label,x)
     local b=create("TextButton",{
-        Position=UDim2.fromOffset(x,68),Size=UDim2.fromOffset(175,34),
+        Position=UDim2.fromOffset(x,68),Size=UDim2.fromOffset(117,34),
         BackgroundColor3=palette.field,BorderSizePixel=0,Text=label,
         Font=Enum.Font.GothamBold,TextSize=12,TextColor3=palette.text
     },window)
     rounded(b,9)
     return b
 end
-local controlTab,safeTab=tab("CONTROLS",16),tab("SAFE LIST",207)
-local function showTab(safe)
-    controls.Visible=not safe
-    safePage.Visible=safe
-    controlTab.BackgroundColor3=safe and palette.field or palette.accent
-    controlTab.TextColor3=safe and palette.text or palette.backdrop
-    safeTab.BackgroundColor3=safe and palette.accent or palette.field
-    safeTab.TextColor3=safe and palette.backdrop or palette.text
+local defensePage=create("Frame",{
+    Name="DefensePage",Position=UDim2.fromOffset(16,110),
+    Size=UDim2.new(1,-32,1,-125),BackgroundTransparency=1,
+    Visible=false
+},window)
+local controlTab,safeTab,defenseTab=tab("CONTROLS",16),
+    tab("SAFE LIST",141),tab("DEFENSE",266)
+local function showTab(name)
+    controls.Visible=name=="controls"
+    safePage.Visible=name=="safe"
+    defensePage.Visible=name=="defense"
+    for _,entry in ipairs({
+        {controlTab,controls.Visible},
+        {safeTab,safePage.Visible},
+        {defenseTab,defensePage.Visible}
+    }) do
+        local button,selected=entry[1],entry[2]
+        button.BackgroundColor3=selected and palette.accent or palette.field
+        button.TextColor3=selected and palette.backdrop or palette.text
+    end
 end
-link(controlTab.Activated,function()showTab(false)end)
-link(safeTab.Activated,function()showTab(true)end)
-showTab(false)
+link(controlTab.Activated,function()showTab("controls")end)
+link(safeTab.Activated,function()showTab("safe")end)
+link(defenseTab.Activated,function()showTab("defense")end)
+showTab("controls")
 create("Frame",{
     Position=UDim2.fromOffset(16,355),
     Size=UDim2.new(1,-32,0,1),BorderSizePixel=0,
@@ -370,6 +399,322 @@ link(Players.PlayerAdded,function()task.defer(refreshSafe)end)
 link(Players.PlayerRemoving,function()task.defer(refreshSafe)end)
 parseSafe(safeInput)
 refreshSafe()
+
+-- Self-only VDX V3 eight-hit Anti Ragdoll.
+-- Keep event counting and classroom-return logic distinct from the Freeze loop.
+create("TextLabel",{
+    Position=UDim2.fromOffset(0,6),Size=UDim2.new(1,0,0,30),
+    BackgroundTransparency=1,Text="V3 ANTI RAGDOLL  /  8-HIT RETURN",
+    TextColor3=palette.text,Font=Enum.Font.GothamBold,
+    TextSize=14,TextXAlignment=Enum.TextXAlignment.Left
+},defensePage)
+local intro=create("TextLabel",{
+    Position=UDim2.fromOffset(0,43),Size=UDim2.new(1,0,0,49),
+    BackgroundTransparency=1,
+    Text="After 8 HP-loss hits within 14 seconds, attempt a classroom trip and return to your previous spot.",
+    TextColor3=palette.muted,Font=Enum.Font.Gotham,
+    TextSize=12,TextWrapped=true,
+    TextXAlignment=Enum.TextXAlignment.Left,
+    TextYAlignment=Enum.TextYAlignment.Top
+},defensePage)
+local ragdollToggle=create("TextButton",{
+    Name="AntiRagdollToggle",
+    Position=UDim2.fromOffset(0,103),Size=UDim2.new(1,0,0,49),
+    BackgroundColor3=palette.field,BorderSizePixel=0,
+    Text="ANTI RAGDOLL  /  OFF",TextColor3=palette.text,
+    Font=Enum.Font.GothamBold,TextSize=13,AutoButtonColor=true
+},defensePage)
+rounded(ragdollToggle,11)
+local ragdollStatus=create("TextLabel",{
+    Name="AntiRagdollStatus",
+    Position=UDim2.fromOffset(0,169),Size=UDim2.new(1,0,0,75),
+    BackgroundColor3=palette.panel,BorderSizePixel=0,
+    Text="8-HIT RETURN: 0/8  |  OFF",
+    TextColor3=palette.text,Font=Enum.Font.GothamBold,
+    TextSize=12,TextWrapped=true,
+    TextXAlignment=Enum.TextXAlignment.Left
+},defensePage)
+rounded(ragdollStatus,12)
+create("UIPadding",{PaddingLeft=UDim.new(0,13),
+    PaddingRight=UDim.new(0,12)},ragdollStatus)
+local ragdollHelp=create("TextLabel",{
+    Position=UDim2.fromOffset(0,261),Size=UDim2.new(1,0,0,116),
+    BackgroundTransparency=1,TextWrapped=true,
+    Text="The counter uses real Humanoid HP drops, not just hit animations. A server may override local teleport and recovery. Switching OFF or closing Mini Tools cancels pending returns.",
+    TextColor3=palette.muted,Font=Enum.Font.Gotham,
+    TextSize=11,TextXAlignment=Enum.TextXAlignment.Left,
+    TextYAlignment=Enum.TextYAlignment.Top
+},defensePage)
+
+local ragdollOn=false
+local ragdollEpoch=0
+local ragdollHealthLink,ragdollCharacterLink,ragdollCheckLink
+local ragdollHits={}
+local ragdollTrip=nil
+local ragdollLastTrip=-math.huge
+local ragdollLastSample=-math.huge
+local ragdollSafe=nil
+local ragdollSafeTime=-math.huge
+local HIT_THRESHOLD=8
+local HIT_WINDOW=14.0
+local CLASSROOM_HOLD=0.02
+local TP_TIMEOUT=1.25
+local function ragdollState(message)
+    if not state.alive or not ragdollStatus.Parent then return end
+    ragdollStatus.Text="8-HIT RETURN: "..#ragdollHits
+        .."/"..HIT_THRESHOLD.."  |  "..message
+end
+local function cleanupRagdollSignals()
+    for _,connection in ipairs({
+        ragdollHealthLink,ragdollCharacterLink,ragdollCheckLink
+    }) do
+        if connection then
+            pcall(function()connection:Disconnect()end)
+        end
+    end
+    ragdollHealthLink,ragdollCharacterLink,ragdollCheckLink=nil,nil,nil
+end
+local function ragdollRecovery(char,hum,root)
+    return pcall(function()
+        if not char or player.Character~=char or not root.Parent
+            or hum.Health<=0 then return end
+        root.Anchored=false
+        hum.Sit=false
+        hum.PlatformStand=false
+        hum:ChangeState(Enum.HumanoidStateType.GettingUp)
+        root.AssemblyAngularVelocity=Vector3.zero
+        local v=root.AssemblyLinearVelocity
+        root.AssemblyLinearVelocity=Vector3.new(v.X,math.max(0,v.Y),v.Z)
+    end)
+end
+local function findClassroom()
+    for _,name in ipairs({
+        "ClassroomSpawn","ClassroomTeleport",
+        "ClassroomDestination","ClassroomSpawnLocation"
+    }) do
+        local obj=workspace:FindFirstChild(name,true)
+        if obj and obj:IsA("BasePart") then
+            return obj.CFrame*CFrame.new(0,3,0)
+        end
+    end
+    return nil
+end
+local function teleportRemote()
+    local service=ReplicatedStorage:FindFirstChild("EventInviteSystem")
+    local obj=service and service:FindFirstChild("EventTeleportEvent")
+    return obj and obj:IsA("RemoteEvent") and obj or nil
+end
+local function getOwnParts()
+    local char=player.Character
+    local hum=char and char:FindFirstChildOfClass("Humanoid")
+    local root=char and char:FindFirstChild("HumanoidRootPart")
+    if not char or not hum or not root or hum.Health<=0 then return nil end
+    return char,hum,root
+end
+local function trimRagdollHits(now)
+    while #ragdollHits>0 and now-ragdollHits[1]>HIT_WINDOW do
+        table.remove(ragdollHits,1)
+    end
+end
+local function startEightHitTrip(epoch)
+    if not ragdollOn or not state.alive or ragdollTrip
+        or os.clock()-ragdollLastTrip<1 then return end
+    local char,hum,root=getOwnParts()
+    if not char then ragdollState("NO LIVING CHARACTER");return end
+    local now=os.clock()
+    local checkpoint=char:GetPivot()
+    if ragdollSafe and now-ragdollSafeTime<=1.0 then
+        checkpoint=ragdollSafe
+    end
+    local classroom=findClassroom()
+    local location=classroom and classroom.Position
+        or Vector3.new(50.6816,3.7,117.8504)
+    local remote=teleportRemote()
+    if not remote and not classroom then
+        ragdollRecovery(char,hum,root)
+        ragdollState("NO CLASSROOM TARGET / SELF RECOVERY ONLY")
+        return
+    end
+    ragdollLastTrip=now
+    local trip={char=char,hum=hum,root=root,checkpoint=checkpoint,
+        destination=location,server=false,arrived=false}
+    ragdollTrip=trip
+    local ok=false
+    if remote then
+        -- Preserve VDX V3's zero-argument game teleport protocol.
+        -- If an explicitly tagged recovery controller exists, use its
+        -- documented EightHitTrip operation instead.
+        local protocol=remote:GetAttribute("VoidDivineRecoveryProtocol")
+        if protocol=="VoidDivineRecoveryV1" then
+            trip.server=true
+            ok=pcall(function()remote:FireServer("EightHitTrip")end)
+        else
+            ok=pcall(function()remote:FireServer()end)
+        end
+    elseif classroom then
+        ok=pcall(function() char:PivotTo(classroom) end)
+    end
+    if not ok then
+        ragdollTrip=nil
+        ragdollRecovery(char,hum,root)
+        ragdollState("CLASSROOM TELEPORT FAILED")
+        return
+    end
+    if trip.server then
+        ragdollState("SERVER 8-HIT RETURN REQUESTED")
+        task.delay(2.5,function()
+            if not state.alive or not ragdollOn or ragdollEpoch~=epoch
+                or ragdollTrip~=trip then return end
+            ragdollTrip=nil
+            ragdollState("SERVER CONTROLS RETURN")
+        end)
+        return
+    end
+    ragdollState("CLASSROOM / WAITING TO RETURN")
+    task.spawn(function()
+        local deadline=os.clock()+TP_TIMEOUT
+        while state.alive and ragdollOn and ragdollEpoch==epoch
+            and ragdollTrip==trip and player.Character==char
+            and hum.Health>0 and os.clock()<deadline do
+            local nearClassroom=(root.Position-location).Magnitude<65
+            local leftHome=(root.Position-checkpoint.Position).Magnitude>20
+            if nearClassroom and leftHome then
+                trip.arrived=true
+                break
+            end
+            task.wait(0.01)
+        end
+        if not state.alive or not ragdollOn or ragdollEpoch~=epoch
+            or ragdollTrip~=trip then return end
+        if not trip.arrived then
+            ragdollTrip=nil
+            ragdollRecovery(char,hum,root)
+            ragdollState("CLASSROOM MOVE NOT CONFIRMED")
+            return
+        end
+        ragdollState("RETURNING TO PREVIOUS SPOT")
+        task.wait(CLASSROOM_HOLD)
+        if not state.alive or not ragdollOn or ragdollEpoch~=epoch
+            or ragdollTrip~=trip then return end
+        local corrected=false
+        for attempt=1,3 do
+            if not state.alive or not ragdollOn or ragdollEpoch~=epoch
+                or ragdollTrip~=trip or player.Character~=char
+                or hum.Health<=0 then return end
+            local stillClassroom=(root.Position-location).Magnitude<65
+                and (root.Position-checkpoint.Position).Magnitude>16
+            if attempt>1 and not stillClassroom then break end
+            local success=pcall(function()
+                char:PivotTo(checkpoint)
+                root.AssemblyLinearVelocity=Vector3.zero
+                root.AssemblyAngularVelocity=Vector3.zero
+            end)
+            corrected=success or corrected
+            ragdollRecovery(char,hum,root)
+            if attempt<3 then task.wait(0.07) end
+        end
+        if ragdollEpoch~=epoch or ragdollTrip~=trip then return end
+        ragdollTrip=nil
+        ragdollState(corrected and "RETURN ATTEMPTED / MOVE NORMALLY"
+            or "RETURN FAILED")
+    end)
+end
+local function bindRagdollCharacter(char,epoch)
+    if ragdollHealthLink then ragdollHealthLink:Disconnect() end
+    ragdollHealthLink=nil
+    table.clear(ragdollHits)
+    ragdollSafe=nil
+    ragdollSafeTime=-math.huge
+    if not state.alive or not ragdollOn or epoch~=ragdollEpoch
+        or char~=player.Character then return end
+    local hum=char:FindFirstChildOfClass("Humanoid")
+        or char:WaitForChild("Humanoid",8)
+    if not state.alive or not ragdollOn or epoch~=ragdollEpoch
+        or not hum or player.Character~=char then return end
+    local previous=hum.Health
+    ragdollHealthLink=hum.HealthChanged:Connect(function(health)
+        if not state.alive or not ragdollOn or ragdollEpoch~=epoch
+            or player.Character~=char then return end
+        local value=tonumber(health) or hum.Health
+        if value>0 and value<previous-0.01 then
+            local now=os.clock()
+            trimRagdollHits(now)
+            if not ragdollTrip then
+                ragdollHits[#ragdollHits+1]=now
+                if #ragdollHits>=HIT_THRESHOLD then
+                    table.clear(ragdollHits)
+                    ragdollState("8 / 8 HITS / REQUESTING CLASSROOM")
+                    startEightHitTrip(epoch)
+                else
+                    ragdollState("HIT "..#ragdollHits.."/8")
+                end
+            end
+        end
+        previous=value
+    end)
+end
+local function setRagdoll(on)
+    if not state.alive then return end
+    -- Cancel all pending retries and previous-life callbacks on every toggle.
+    ragdollEpoch+=1
+    local epoch=ragdollEpoch
+    ragdollOn=on
+    cleanupRagdollSignals()
+    table.clear(ragdollHits)
+    ragdollSafe=nil
+    ragdollSafeTime=-math.huge
+    local oldTrip=ragdollTrip
+    ragdollTrip=nil
+    if oldTrip and oldTrip.arrived and not oldTrip.server
+        and player.Character==oldTrip.char then
+        pcall(function() oldTrip.char:PivotTo(oldTrip.checkpoint) end)
+        ragdollRecovery(oldTrip.char,oldTrip.hum,oldTrip.root)
+    elseif oldTrip and oldTrip.server then
+        local remote=teleportRemote()
+        if remote and remote:GetAttribute("VoidDivineRecoveryProtocol")
+            =="VoidDivineRecoveryV1" then
+            task.spawn(function()
+                pcall(function()remote:FireServer("CancelEightHitTrip")end)
+            end)
+        end
+    end
+    ragdollToggle.Text=on and "ANTI RAGDOLL  /  ON"
+        or "ANTI RAGDOLL  /  OFF"
+    ragdollToggle.BackgroundColor3=on and palette.green or palette.field
+    ragdollToggle.TextColor3=on and palette.backdrop or palette.text
+    if not on then ragdollState("OFF");return end
+    ragdollState("READY / WAITING FOR 8 HITS IN 14 SEC")
+    ragdollCharacterLink=player.CharacterAdded:Connect(function(char)
+        ragdollEpoch+=1
+        local nextEpoch=ragdollEpoch
+        ragdollTrip=nil
+        task.spawn(bindRagdollCharacter,char,nextEpoch)
+    end)
+    if player.Character then
+        task.spawn(bindRagdollCharacter,player.Character,epoch)
+    end
+    ragdollCheckLink=RunService.Heartbeat:Connect(function()
+        if not state.alive or not ragdollOn then return end
+        local now=os.clock()
+        if now-ragdollLastSample<0.14 then return end
+        ragdollLastSample=now
+        local old=#ragdollHits
+        trimRagdollHits(now)
+        if #ragdollHits~=old and not ragdollTrip then
+            ragdollState("CHAIN EXPIRED")
+        end
+        if ragdollTrip then return end
+        local char,hum,root=getOwnParts()
+        if not char or hum.Sit or hum.PlatformStand or root.Anchored
+            or hum.FloorMaterial==Enum.Material.Air then return end
+        if root.Position.Y<workspace.FallenPartsDestroyHeight+30 then return end
+        ragdollSafe=char:GetPivot()
+        ragdollSafeTime=now
+    end)
+end
+link(ragdollToggle.Activated,function()
+    setRagdoll(not ragdollOn)
+end)
 
 -- Drags only from the title bar so clicking the field/button never jumps the UI.
 local dragging = false
@@ -633,6 +978,8 @@ link(freezeButton.Activated,function()setFreeze(not freezeOn)end)
 
 function state.shutdown()
     if not state.alive then return end
+    -- Shut down Anti Ragdoll synchronously before removing UI.
+    setRagdoll(false)
     local wasOn=state.blockOn
     state.alive=false
     state.blockOn=false
@@ -654,4 +1001,4 @@ function state.shutdown()
 end
 link(close.Activated,state.shutdown)
 refreshToggle()
-print("[MINI TOOLS R2] Announcement + Auto Block + Freeze + Safe List | @"..player.Name)
+print("[MINI TOOLS R4] Loaded for @"..player.Name.." / Freeze + V3 8-hit Anti Ragdoll ready")
