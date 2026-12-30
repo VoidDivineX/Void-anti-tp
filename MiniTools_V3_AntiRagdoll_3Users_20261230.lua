@@ -1,4 +1,4 @@
--- MINI TOOLS R6 / V3 Freeze, TP Walk 140, Auto Decline, Anti TP/Grab, Anti Ragdoll
+-- MINI TOOLS R7 / Incoming Bring + V3 Freeze defense, TP Walk 140, Anti TP/Grab, Anti Ragdoll
 -- Standalone resizable mini UI with exact 4-user access gate and protected-player Safe List.
 -- Uses the same announcement and block remotes as the full hub.
 -- Remote responses are server-controlled and not guaranteed.
@@ -32,7 +32,11 @@ pcall(function()
     end
 end)
 
-local KEY = "__MINI_TOOLS_ANNOUNCE_BLOCK_R6"
+local KEY = "__MINI_TOOLS_ANNOUNCE_BLOCK_R7"
+local olderR6=shared["__MINI_TOOLS_ANNOUNCE_BLOCK_R6"]
+if type(olderR6)=="table" and type(olderR6.shutdown)=="function" then
+    pcall(olderR6.shutdown)
+end
 local olderR5=shared["__MINI_TOOLS_ANNOUNCE_BLOCK_R5"]
 if type(olderR5)=="table" and type(olderR5.shutdown)=="function" then
     pcall(olderR5.shutdown)
@@ -882,10 +886,10 @@ create("TextLabel",{
 },defensePage)
 rowToggle(412,"TPWalk","TP WALK  /  140",
     "Hold WASD to move toward 140 studs/s. Server corrections may apply.")
-rowToggle(516,"AutoDecline","AUTO DECLINE  /  V3",
-    "Event-driven decline; extra recovery during incoming V3 Freeze.")
+rowToggle(516,"AutoDecline","AUTO DECLINE  /  V3+",
+    "Declines incoming Carry / Bring / Freeze requests; detects prompts and rescues movement.")
 rowToggle(620,"AntiTP","ANTI TP  /  VDX",
-    "Attempts to restore a recent safe spot after a forced teleport.")
+    "Guards your pre-attack position against sudden Bring / classroom teleports.")
 rowToggle(724,"AntiGrab","ANTI GRAB  /  VDX",
     "Detect incoming grabs, request release and restore position.")
 local r6Summary=create("TextLabel",{
@@ -903,7 +907,7 @@ create("UIPadding",{
 local r6Info=create("TextLabel",{
     Position=UDim2.fromOffset(0,918),Size=UDim2.fromOffset(361,107),
     BackgroundTransparency=1,
-    Text="Anti TP and Anti Grab are local recovery attempts, not guaranteed server immunity. Your own Freeze and Auto Decline can both be ON. All features stop on Unload and rebind after respawn.",
+    Text="V3+: event-driven request / carry / prompt protection with bounded follow-ups. This cannot cancel unrelated emote animations or guaranteed server actions. Hide keeps defense running; Unload stops everything.",
     TextColor3=palette.muted,Font=Enum.Font.Gotham,
     TextSize=11,TextWrapped=true,TextXAlignment=Enum.TextXAlignment.Left,
     TextYAlignment=Enum.TextYAlignment.Top
@@ -917,14 +921,18 @@ local r6={
     safe=nil,safeChar=nil,safeAt=-math.huge,
     previous=nil,previousAt=0,
     incoming=-math.huge,activeUntil=-math.huge,overlapUntil=-math.huge,
-    eventTimes={},incomingCount=0,declines=0,stops=0,grabCount=0,
-    tpReturns=0,remoteEscapes=0,lastDecline=-math.huge,
+    eventTimes={},incomingCount=0,requestCount=0,carryCount=0,
+    promptCount=0,guiCount=0,bursts=0,declines=0,stops=0,grabCount=0,
+    attackHome=nil,attackChar=nil,attackUntil=-math.huge,
+    returnToken=0,returnRetries=0,tpReturns=0,
+    remoteEscapes=0,lastDecline=-math.huge,
     lastStop=-math.huge,lastPrompt=-math.huge,
     lastRecovery=-math.huge,lastTP=-math.huge,lastSample=-math.huge,
     lastPaint=-math.huge,lastCheckpoint=-math.huge,
     grabHome=nil,grabChar=nil,grabUntil=0,
     grabRequestSent=false,grabEpoch=0,
-    outgoingFreeze=setmetatable({},{__mode="k"})
+    outgoingFreeze=setmetatable({},{__mode="k"}),
+    knownGui=setmetatable({},{__mode="k"})
 }
 local function ownAvatar()
     local char=player.Character
@@ -1001,7 +1009,9 @@ local function safeCheckpoint(char,hum,root,now)
         or root.Position.Y<workspace.FallenPartsDestroyHeight+45
         or isHeldByOther(char,hum,root)
         or ragdollTrip or r6.grabHome
-        or now-r6.incoming<0.8 or now-r6.lastRecovery<0.8 then return end
+        or now<r6.activeUntil
+        or (r6.attackHome and now<r6.attackUntil)
+        or now-r6.lastRecovery<0.8 then return end
     local rayParams=RaycastParams.new()
     rayParams.FilterType=Enum.RaycastFilterType.Exclude
     rayParams.FilterDescendantsInstances={char}
@@ -1014,10 +1024,48 @@ local function safeCheckpoint(char,hum,root,now)
     r6.safeAt=now
 end
 local function chooseSafe(char,now)
+    -- First attack anchor wins throughout an ongoing Freeze/Bring barrage.
+    if r6.attackHome and r6.attackChar==char and now<r6.attackUntil then
+        return r6.attackHome
+    end
     if r6.safe and r6.safeChar==char and now-r6.safeAt<4 then
         return r6.safe
     end
     return nil
+end
+local function captureIncomingHome(char,hum,root,now)
+    if not char or not hum or not root or ragdollTrip then return nil end
+    -- Never replace the actual preattack home with a classroom position.
+    if r6.attackHome and r6.attackChar==char and now<r6.attackUntil then
+        r6.attackUntil=math.max(r6.attackUntil,now+4.6)
+        return r6.attackHome
+    end
+    local safe=r6.safe and r6.safeChar==char
+        and now-r6.safeAt<=2.5 and r6.safe or nil
+    local origin
+    local recentSafe=now-r6.safeAt<=0.75
+    local atClassroom=safe
+        and (root.Position-Vector3.new(50.6816,3.7,117.8504)).Magnitude<46
+        and (safe.Position-Vector3.new(50.6816,3.7,117.8504)).Magnitude>65
+    -- Use a fresh checkpoint if the server already snapped us away.
+    -- If the user merely ran with 140 TP Walk, use their CURRENT position,
+    -- not a stale checkpoint several hundred studs behind them.
+    if safe and (atClassroom or
+        (recentSafe and (root.Position-safe.Position).Magnitude>=50)) then
+        origin=safe
+    elseif not hum.SeatPart and not hum.PlatformStand
+        and not root.Anchored and not isHeldByOther(char,hum,root)
+        and hum.FloorMaterial~=Enum.Material.Air then
+        origin=char:GetPivot()
+    else
+        origin=safe
+    end
+    if origin then
+        r6.attackHome=origin
+        r6.attackChar=char
+        r6.attackUntil=now+4.6
+    end
+    return origin
 end
 local function unexpectedClassroom(root,anchor)
     local center=Vector3.new(50.6816,3.7,117.8504)
@@ -1026,7 +1074,7 @@ local function unexpectedClassroom(root,anchor)
 end
 local function tryReturn(char,hum,root,anchor,now,why)
     if not anchor or not char or char~=player.Character or hum.Health<=0
-        or now-r6.lastRecovery<0.42 or ragdollTrip then return false end
+        or now-r6.lastRecovery<0.20 or ragdollTrip then return false end
     if (root.Position-anchor.Position).Magnitude<12 then return false end
     r6.lastRecovery=now
     local ok=pcall(function()
@@ -1037,6 +1085,31 @@ local function tryReturn(char,hum,root,anchor,now,why)
     if ok then
         r6.tpReturns+=1
         r6Summary.Text=why.." / local return attempted"
+        -- Two short, conditional checks handle a delayed game-server snap
+        -- after the first local correction. NEVER pin normal walking.
+        r6.returnToken+=1
+        local token=r6.returnToken
+        for _,delaySec in ipairs({0.26,0.62}) do
+            task.delay(delaySec,function()
+                if not state.alive or r6.returnToken~=token
+                    or player.Character~=char or not hum.Parent or hum.Health<=0
+                    or not (r6Enabled.AntiTP or r6Enabled.AutoDecline or r6Enabled.AntiGrab)
+                    or ragdollTrip then return end
+                local classroom=unexpectedClassroom(root,anchor)
+                local recent= os.clock()-r6.incoming<2.2
+                local locked=hum.PlatformStand or root.Anchored or hum.WalkSpeed<1
+                local pulled=(root.Position-anchor.Position).Magnitude>80
+                if not classroom and not (recent and locked and pulled) then return end
+                if os.clock()-r6.lastRecovery<0.20 then return end
+                r6.lastRecovery=os.clock()
+                pcall(function()
+                    recoverMovement(char,hum,root)
+                    char:PivotTo(anchor*CFrame.new(0,1.5,0))
+                    root.AssemblyAngularVelocity=Vector3.zero
+                end)
+                r6.tpReturns+=1
+            end)
+        end
     end
     return ok
 end
@@ -1047,10 +1120,14 @@ end
 local r6RemoteKinds={
     SendRequestGui="request",GrabRequestGui="request",GrabbedGui="request",
     CarryStarted="carry",Grabbed="carry",BeingCarried="carry",
-    TogglePrompts="prompt"
+    TogglePrompts="prompt",
+    -- Some game revisions use these distinct names for the same requests.
+    CarryRequestGui="request",RequestGui="request",RequestPrompt="request",
+    GrabRequestPrompt="request",CarryRequestPrompt="request"
 }
 local function incoming(kind,...)
-    if not state.alive or not (r6Enabled.AutoDecline or r6Enabled.AntiGrab) then return end
+    if not state.alive or not (r6Enabled.AutoDecline
+        or r6Enabled.AntiGrab or r6Enabled.AntiTP) then return end
     local now=os.clock()
     local argsCount=select("#",...)
     if kind=="request" and freezeOn and argsCount==1 then
@@ -1065,24 +1142,23 @@ local function incoming(kind,...)
     end
     local char,hum,root=ownAvatar()
     if char and carryingSomeone(char,hum) then return end
+    -- Snapshot before any local recovery or subsequent incoming burst.
+    local anchor=captureIncomingHome(char,hum,root,now)
     r6.incoming=now
     r6.incomingCount+=1
-    if char and hum and root and not r6.grabHome then
-        local anchor=chooseSafe(char,now)
-        if not anchor and not hum.PlatformStand and not root.Anchored
-            and not isHeldByOther(char,hum,root) then
-            anchor=char:GetPivot()
-        end
-        if anchor then
-            -- Ordinary incoming request is not proof of a grab. Avoid
-            -- preventing 140 TP Walk during request/freeze spam.
-            local grabEvidence=isHeldByOther(char,hum,root)
-                or hum.PlatformStand or root.Anchored or kind=="carry"
-            if not r6.grabHome and r6Enabled.AntiGrab and grabEvidence then
-                r6.grabHome=anchor
-                r6.grabChar=char
-                r6.grabUntil=now+2.7
-            end
+    if kind=="request" then r6.requestCount+=1
+    elseif kind=="carry" then r6.carryCount+=1
+    elseif kind=="prompt" then r6.promptCount+=1
+    elseif kind=="gui" then r6.guiCount+=1 end
+    if char and hum and root and anchor and not r6.grabHome then
+        -- Only a real carry/lock begins Anti Grab. Request GUIs alone do not
+        -- lock TP Walk or start teleporting our own character.
+        local grabbed=isHeldByOther(char,hum,root)
+            or hum.PlatformStand or root.Anchored or kind=="carry"
+        if r6Enabled.AntiGrab and grabbed then
+            r6.grabHome=anchor
+            r6.grabChar=char
+            r6.grabUntil=now+2.7
         end
     end
     r6.eventTimes[#r6.eventTimes+1]=now
@@ -1090,13 +1166,21 @@ local function incoming(kind,...)
         table.remove(r6.eventTimes,1)
     end
     if #r6.eventTimes>=2 then
+        if now>=r6.overlapUntil then r6.bursts+=1 end
         r6.overlapUntil=math.max(r6.overlapUntil,now+4.5)
     end
     r6.activeUntil=math.max(r6.activeUntil,
         now+(#r6.eventTimes>=2 and 4.5 or 2.0))
+    if r6.attackHome then
+        r6.attackUntil=math.max(r6.attackUntil,r6.activeUntil)
+    end
     if r6Enabled.AutoDecline then
         requestDecline(now)
-        if not r6Enabled.AntiGrab then requestStop(now) end
+        if kind=="carry" or (char and hum and root
+            and (isHeldByOther(char,hum,root)
+            or hum.PlatformStand or root.Anchored)) then
+            requestStop(now)
+        end
         if kind=="prompt" and now-r6.lastPrompt>=0.2 then
             r6.lastPrompt=now
             local r=remoteNamed("TogglePrompts")
@@ -1104,9 +1188,10 @@ local function incoming(kind,...)
         end
     end
     if r6Enabled.AntiGrab then
-        -- An incoming request alone is not proof of a grab; the tick
-        -- checks real held attributes or physics lock before escaping.
-        requestDecline(now)
+        -- An incoming GUI by itself never means another player grabbed us.
+        if kind=="carry" and not r6Enabled.AutoDecline then
+            requestDecline(now)
+        end
     end
 end
 local function forgetConnectionList(conns)
@@ -1152,7 +1237,9 @@ local function refreshWatchers()
     forgetConnectionList(r6.watchers)
     forgetConnectionList(r6.charWatchers)
     table.clear(r6.knownRemotes)
-    if not state.alive or not (r6Enabled.AutoDecline or r6Enabled.AntiGrab) then
+    table.clear(r6.knownGui)
+    if not state.alive or not (r6Enabled.AutoDecline
+        or r6Enabled.AntiGrab or r6Enabled.AntiTP) then
         return
     end
     local function watch(inst)
@@ -1166,9 +1253,34 @@ local function refreshWatchers()
     end
     for _,v in ipairs(ReplicatedStorage:GetDescendants()) do watch(v) end
     r6.watchers[#r6.watchers+1]=ReplicatedStorage.DescendantAdded:Connect(watch)
+    -- A real invite GUI can appear without a direct OnClientEvent.
+    -- Never watch arbitrary emotes or accept any player automatically.
+    local promptNames={
+        sendrequestgui=true,grabrequestgui=true,grabbedgui=true,
+        carryrequestgui=true,requestprompt=true,
+        grabrequestprompt=true,carryrequestprompt=true,inviteprompt=true
+    }
+    local playerGui=player:FindFirstChildOfClass("PlayerGui")
+    if playerGui then
+        local function watchGui(obj)
+            if not state.alive or r6.knownGui[obj] then return end
+            if not (obj:IsA("ScreenGui") or obj:IsA("Frame")) then return end
+            if not promptNames[obj.Name:lower()] then return end
+            r6.knownGui[obj]=true
+            incoming("gui")
+        end
+        r6.watchers[#r6.watchers+1]=playerGui.DescendantAdded:Connect(watchGui)
+        for _,obj in ipairs(playerGui:GetDescendants()) do watchGui(obj) end
+    end
     r6.watchers[#r6.watchers+1]=player.CharacterAdded:Connect(function(char)
         r6.safe,r6.safeChar=nil,nil
+        r6.attackHome,r6.attackChar=nil,nil
+        r6.attackUntil=-math.huge
+        r6.returnToken+=1
+        r6.incoming=-math.huge
+        r6.activeUntil=-math.huge
         r6.previous=nil
+        table.clear(r6.eventTimes)
         cancelGrab()
         task.defer(function()
             if state.alive then
@@ -1261,14 +1373,19 @@ local function antiTPandDeclineTick(now,char,hum,root)
     local locked=hum.PlatformStand or root.Anchored
         or hum.WalkSpeed<1
         or hum:GetState()==Enum.HumanoidStateType.Physics
-    local incomingRecent=now-r6.incoming<3.1
+    local incomingRecent=now-r6.incoming<4.8
+        and now<=r6.activeUntil
     if r6Enabled.AutoDecline and incomingRecent then
+        -- Event-driven V3 request response, not per-frame remote spam.
         local interval=now<r6.overlapUntil and 0.06 or 0.10
         if now-r6.lastDecline>=interval then requestDecline(now) end
-        if not r6Enabled.AntiGrab then
-            if now-r6.lastStop>=interval then requestStop(now) end
+        local held=isHeldByOther(char,hum,root)
+        if (held or locked) and now-r6.lastStop>=interval then
+            requestStop(now)
         end
-        if locked and not hum.SeatPart then recoverMovement(char,hum,root) end
+        if locked and not hum.SeatPart then
+            recoverMovement(char,hum,root)
+        end
     end
     local prior=r6.previous
     if r6Enabled.AntiTP or (r6Enabled.AutoDecline and incomingRecent) then
@@ -1279,10 +1396,13 @@ local function antiTPandDeclineTick(now,char,hum,root)
         local abrupt=prior and dt>0.005 and dt<0.30
             and displacement>math.max(37,speed*dt+26)
         local classroom=anchor and unexpectedClassroom(root,anchor)
+        -- Distinguish Bring/Freeze snaps from normal WASD / TP Walk.
         local forced=anchor and abrupt
             and (classroom or (locked and displacement>55)
-                or (incomingRecent and displacement>75))
-        if forced and not r6.grabHome and not ragdollTrip then
+                or (incomingRecent and displacement>70)
+                or (r6Enabled.AntiTP and locked and displacement>100))
+        if forced and not ragdollTrip
+            and not (r6.grabHome and r6.grabChar==char and now<r6.grabUntil) then
             tryReturn(char,hum,root,anchor,now,
                 r6Enabled.AntiTP and "ANTI TP" or "AUTO DECLINE")
         end
@@ -1295,7 +1415,8 @@ local function refreshR6Status()
     r6Statuses.TPWalk.Text=r6Enabled.TPWalk
         and "TP Walk: 140 / movement enabled" or "TP Walk: OFF"
     r6Statuses.AutoDecline.Text=r6Enabled.AutoDecline
-        and ("ON | events "..r6.incomingCount.." | declines "..r6.declines)
+        and ("ON | Req "..r6.requestCount.." | Carry "..r6.carryCount
+            .." | GUI "..r6.guiCount.." | Decline "..r6.declines)
         or "Auto Decline: OFF"
     r6Statuses.AntiTP.Text=r6Enabled.AntiTP
         and ("ON | return attempts "..r6.tpReturns)
@@ -1303,9 +1424,12 @@ local function refreshR6Status()
     r6Statuses.AntiGrab.Text=r6Enabled.AntiGrab
         and ("ON | grab escapes "..r6.grabCount)
         or "Anti Grab: OFF"
-    r6Summary.Text=("V3 Defense | events %d | decline %d | stop %d\n"
-        .."Grab rescues %d | local position returns %d"):format(
-        r6.incomingCount,r6.declines,r6.stops,r6.grabCount,r6.tpReturns)
+    r6Summary.Text=("V3+ | incoming %d | request %d | carry %d\n"
+        .."GUI %d | prompt %d | bursts %d\n"
+        .."Decline %d | stop %d | returns %d"):format(
+        r6.incomingCount,r6.requestCount,r6.carryCount,
+        r6.guiCount,r6.promptCount,r6.bursts,
+        r6.declines,r6.stops,r6.tpReturns)
 end
 local function r6Heartbeat(dt)
     if not state.alive then return end
@@ -1368,11 +1492,15 @@ local function r6SetFlag(name,on)
     b.TextColor3=r6Enabled[name] and palette.backdrop or palette.text
     if name=="AntiGrab" and not on then cancelGrab() end
     if name=="AntiTP" and not on then r6.previous=nil end
-    if name=="AutoDecline" or name=="AntiGrab" then
+    if name=="AutoDecline" or name=="AntiGrab" or name=="AntiTP" then
         refreshWatchers()
-        if not r6Enabled.AutoDecline and not r6Enabled.AntiGrab then
+        if not r6Enabled.AutoDecline
+            and not r6Enabled.AntiGrab and not r6Enabled.AntiTP then
             r6.incoming=-math.huge
             r6.activeUntil=-math.huge
+            r6.attackHome,r6.attackChar=nil,nil
+            r6.attackUntil=-math.huge
+            r6.returnToken+=1
             table.clear(r6.eventTimes)
         end
     end
@@ -1390,6 +1518,9 @@ local function r6Shutdown()
     updateR6Heartbeat()
     forgetConnectionList(r6.watchers)
     forgetConnectionList(r6.charWatchers)
+    r6.returnToken+=1
+    r6.attackHome,r6.attackChar=nil,nil
+    r6.attackUntil=-math.huge
     cancelGrab()
 end
 refreshR6Status()
@@ -1699,5 +1830,5 @@ link(unloadMini.Activated,function()
     state.shutdown()
 end)
 refreshToggle()
-print("[MINI TOOLS R6] Loaded for @"..player.Name
-    .." / TP Walk 140 + V3 Auto Decline + Anti TP / Grab ready")
+print("[MINI TOOLS R7] Loaded for @"..player.Name
+    .." / V3+ request GUI decline + Bring/Freeze Anti TP / 140 TP Walk")
