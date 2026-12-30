@@ -9,6 +9,12 @@ local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 local player = Players.LocalPlayer
 if not player then return end
+-- Exact USERNAMES only; display names do not grant access.
+local ACCESS={tmkmakerloui=true,suley596=true}
+if not ACCESS[player.Name:lower()] then
+    warn("[MINI TOOLS] Denied: only TMKMakerloui and suley596 are allowed.")
+    return
+end
 
 local shared = _G
 pcall(function()
@@ -18,7 +24,11 @@ pcall(function()
     end
 end)
 
-local KEY = "__MINI_TOOLS_ANNOUNCE_BLOCK_R1"
+local KEY = "__MINI_TOOLS_ANNOUNCE_BLOCK_R2"
+local previous=shared["__MINI_TOOLS_ANNOUNCE_BLOCK_R1"]
+if type(previous)=="table" and type(previous.shutdown)=="function" then
+    pcall(previous.shutdown)
+end
 if type(shared[KEY]) == "table" and type(shared[KEY].shutdown) == "function" then
     pcall(shared[KEY].shutdown)
 end
@@ -68,8 +78,8 @@ if not parentOK then gui.Parent=player:WaitForChild("PlayerGui") end
 
 local window = create("Frame",{
     Name="MiniToolsWindow",
-    Size=UDim2.fromOffset(400,365),
-    Position=UDim2.new(0.5,-200,0.5,-182),
+    Size=UDim2.fromOffset(400,545),
+    Position=UDim2.new(0.5,-200,0.5,-272),
     BackgroundColor3=palette.backdrop,
     BorderSizePixel=0,
     Active=true
@@ -90,7 +100,7 @@ create("TextLabel",{
 },header)
 create("TextLabel",{
     Size=UDim2.fromOffset(300,19),Position=UDim2.fromOffset(17,35),
-    BackgroundTransparency=1,Text="Announcements  /  Auto Block",
+    BackgroundTransparency=1,Text="Announcement / Auto Block / Freeze",
     TextColor3=palette.muted,Font=Enum.Font.Gotham,
     TextSize=11,TextXAlignment=Enum.TextXAlignment.Left
 },header)
@@ -183,6 +193,183 @@ local blockStatus = create("TextLabel",{
     Font=Enum.Font.Gotham,TextSize=11,
     TextXAlignment=Enum.TextXAlignment.Left
 },window)
+
+-- Two clear tabs; keep the old announcement and block controls intact.
+local controls=create("Frame",{
+    Name="ControlsPage",Position=UDim2.fromOffset(0,35),
+    Size=UDim2.new(1,0,1,-35),BackgroundTransparency=1
+},window)
+for _,obj in ipairs(window:GetChildren()) do
+    if obj~=header and obj~=controls and obj:IsA("GuiObject") then
+        obj.Parent=controls
+    end
+end
+local safePage=create("Frame",{
+    Name="SafeListPage",Position=UDim2.fromOffset(16,110),
+    Size=UDim2.new(1,-32,1,-125),BackgroundTransparency=1,Visible=false
+},window)
+local function tab(label,x)
+    local b=create("TextButton",{
+        Position=UDim2.fromOffset(x,68),Size=UDim2.fromOffset(175,34),
+        BackgroundColor3=palette.field,BorderSizePixel=0,Text=label,
+        Font=Enum.Font.GothamBold,TextSize=12,TextColor3=palette.text
+    },window)
+    rounded(b,9)
+    return b
+end
+local controlTab,safeTab=tab("CONTROLS",16),tab("SAFE LIST",207)
+local function showTab(safe)
+    controls.Visible=not safe
+    safePage.Visible=safe
+    controlTab.BackgroundColor3=safe and palette.field or palette.accent
+    controlTab.TextColor3=safe and palette.text or palette.backdrop
+    safeTab.BackgroundColor3=safe and palette.accent or palette.field
+    safeTab.TextColor3=safe and palette.backdrop or palette.text
+end
+link(controlTab.Activated,function()showTab(false)end)
+link(safeTab.Activated,function()showTab(true)end)
+showTab(false)
+create("Frame",{
+    Position=UDim2.fromOffset(16,355),
+    Size=UDim2.new(1,-32,0,1),BorderSizePixel=0,
+    BackgroundColor3=palette.border
+},controls)
+create("TextLabel",{
+    Position=UDim2.fromOffset(17,367),Size=UDim2.fromOffset(255,24),
+    BackgroundTransparency=1,Text="FREEZE / V3 STYLE",
+    Font=Enum.Font.GothamBold,TextSize=14,TextColor3=palette.text,
+    TextXAlignment=Enum.TextXAlignment.Left
+},controls)
+create("TextLabel",{
+    Position=UDim2.fromOffset(17,390),Size=UDim2.fromOffset(255,25),
+    BackgroundTransparency=1,
+    Text="All eligible players; safe list excluded",
+    Font=Enum.Font.Gotham,TextSize=10,TextColor3=palette.muted,
+    TextXAlignment=Enum.TextXAlignment.Left
+},controls)
+local freezeButton=create("TextButton",{
+    Name="FreezeToggle",Position=UDim2.new(1,-118,0,368),
+    Size=UDim2.fromOffset(102,40),BackgroundColor3=palette.field,
+    BorderSizePixel=0,Text="OFF",Font=Enum.Font.GothamBold,
+    TextSize=13,TextColor3=palette.text
+},controls)
+rounded(freezeButton,11)
+local freezeStatus=create("TextLabel",{
+    Position=UDim2.fromOffset(17,425),Size=UDim2.new(1,-34,0,27),
+    BackgroundTransparency=1,Text="Freeze: OFF",
+    Font=Enum.Font.Gotham,TextSize=10,TextColor3=palette.muted,
+    TextWrapped=true,TextXAlignment=Enum.TextXAlignment.Left
+},controls)
+
+-- Multi-player protection groups + individual exact-name / UserId exceptions.
+local safeInput=type(shared.__MINI_TOOLS_SAFE_LIST)=="string"
+    and shared.__MINI_TOOLS_SAFE_LIST or "TMK OG FOE"
+local safeNames,safeIds,groups,deniedNames,deniedIds={},{},{},{},{}
+local TAG={tmk=true,og=true,foe=true}
+local function parseSafe(value)
+    safeInput=tostring(value or ""):sub(1,1500)
+    table.clear(safeNames);table.clear(safeIds);table.clear(groups)
+    table.clear(deniedNames);table.clear(deniedIds)
+    for raw in safeInput:gmatch("[^,%s;]+") do
+        local t=raw:lower():gsub("^@","")
+        local deny=t:sub(1,1)=="!"
+        if deny then t=t:sub(2):gsub("^@","") end
+        if t~="" then
+            if t:match("^%d+$") then
+                if deny then deniedIds[t]=true else safeIds[t]=true end
+            elseif deny then deniedNames[t]=true
+            elseif TAG[t] then groups[t]=true
+            else safeNames[t]=true end
+        end
+    end
+    shared.__MINI_TOOLS_SAFE_LIST=safeInput
+end
+local function protected(p)
+    if not p or p==player then return true end
+    local name,display=p.Name:lower(),p.DisplayName:lower()
+    local id=tostring(p.UserId)
+    if deniedIds[id] or deniedNames[name] then return false end
+    if safeNames[name] or safeIds[id] then return true end
+    for _,tag in ipairs({"tmk","og","foe"}) do
+        if groups[tag] and (name:find(tag,1,true)
+            or display:find(tag,1,true)) then return true end
+    end
+    return false
+end
+local function eligible(p)
+    if not p or p==player or p.Parent~=Players or protected(p) then
+        return false
+    end
+    local c=p.Character
+    local hum=c and c:FindFirstChildOfClass("Humanoid")
+    local root=c and c:FindFirstChild("HumanoidRootPart")
+    return hum and root and hum.Health>0
+end
+local function label(content,y,height,bold)
+    return create("TextLabel",{
+        Position=UDim2.fromOffset(0,y),Size=UDim2.new(1,0,0,height),
+        BackgroundTransparency=1,Text=content,TextWrapped=true,
+        TextColor3=bold and palette.text or palette.muted,
+        Font=bold and Enum.Font.GothamBold or Enum.Font.Gotham,
+        TextSize=bold and 14 or 12,TextXAlignment=Enum.TextXAlignment.Left
+    },safePage)
+end
+label("PROTECTED PLAYERS",2,27,true)
+label("TMK / OG / FOE = ALL matching usernames or display names.",38,40,false)
+label("ExactUsername / 123456 = one player. !UserId = exclude.",84,30,false)
+local safeEditor=create("TextBox",{
+    Position=UDim2.fromOffset(0,126),Size=UDim2.new(1,0,0,78),
+    BackgroundColor3=palette.field,BorderSizePixel=0,
+    Text=safeInput,PlaceholderText="TMK OG FOE, Name, 123, !456",
+    TextColor3=palette.text,PlaceholderColor3=palette.muted,
+    Font=Enum.Font.Gotham,TextSize=13,
+    TextWrapped=true,MultiLine=true,ClearTextOnFocus=false,
+    TextXAlignment=Enum.TextXAlignment.Left,TextYAlignment=Enum.TextYAlignment.Top
+},safePage)
+rounded(safeEditor,10)
+create("UIPadding",{PaddingLeft=UDim.new(0,12),
+    PaddingRight=UDim.new(0,10),PaddingTop=UDim.new(0,10)},safeEditor)
+local apply=create("TextButton",{
+    Position=UDim2.fromOffset(0,215),Size=UDim2.new(1,0,0,42),
+    BackgroundColor3=palette.accent,BorderSizePixel=0,
+    Text="APPLY SAFE LIST",TextColor3=palette.backdrop,
+    Font=Enum.Font.GothamBold,TextSize=12
+},safePage)
+rounded(apply,10)
+local safeCount=label("SAFE ONLINE: --",272,28,true)
+local safePreview=label("",309,100,false)
+safePreview.TextYAlignment=Enum.TextYAlignment.Top
+local function refreshSafe()
+    local results={}
+    for _,p in ipairs(Players:GetPlayers()) do
+        if p~=player and protected(p) then
+            results[#results+1]="@"..p.Name
+        end
+    end
+    table.sort(results)
+    local active={}
+    for _,name in ipairs({"tmk","og","foe"}) do
+        if groups[name] then active[#active+1]=name:upper() end
+    end
+    safeCount.Text="SAFE ONLINE: "..#results
+        .."  |  GROUPS: "..(#active>0 and table.concat(active,", ") or "none")
+    local short={}
+    for i=1,math.min(#results,12) do short[#short+1]=results[i] end
+    safePreview.Text=#results>0 and (table.concat(short,", ")
+        ..(#results>#short and ("  +"..(#results-#short).." more") or ""))
+        or "No protected players currently online."
+end
+local function applyList()
+    parseSafe(safeEditor.Text)
+    safeEditor.Text=safeInput
+    refreshSafe()
+end
+link(apply.Activated,applyList)
+link(safeEditor.FocusLost,applyList)
+link(Players.PlayerAdded,function()task.defer(refreshSafe)end)
+link(Players.PlayerRemoving,function()task.defer(refreshSafe)end)
+parseSafe(safeInput)
+refreshSafe()
 
 -- Drags only from the title bar so clicking the field/button never jumps the UI.
 local dragging = false
@@ -306,12 +493,152 @@ local function setBlock(on)
 end
 link(toggle.Activated,function() setBlock(not state.blockOn) end)
 
+-- V3-style all-player freeze using the main hub CarryRequest protocol.
+-- One bounded scheduler: first-contact all eligible; then retry. No extra spam.
+local freezeOn=false
+local freezeLink=nil
+local credits,rate,cap=30,30,30
+local lastBudget=os.clock()
+local batch,gap=6,0.35
+local lastScan=-math.huge
+local contacted=setmetatable({},{__mode="k"})
+local lastFor=setmetatable({},{__mode="k"})
+local lastChar=setmetatable({},{__mode="k"})
+local requests=0
+local cursor=0
+local function carryRemote()
+    local r=ReplicatedStorage:FindFirstChild("CarryRequest",true)
+    return r and r:IsA("RemoteEvent") and r or nil
+end
+local function paintFreeze()
+    freezeButton.Text=freezeOn and "ON" or "OFF"
+    freezeButton.BackgroundColor3=freezeOn and palette.green or palette.field
+    freezeButton.TextColor3=freezeOn and palette.backdrop or palette.text
+end
+local function sendFreeze(p,now,remote)
+    if not freezeOn or not state.alive or not eligible(p) or credits<1
+        or now-(lastFor[p] or -math.huge)<gap then return false end
+    lastFor[p]=now
+    local success=false
+    for _=1,(contacted[p] and 2 or 1) do
+        if credits<1 or not eligible(p) then break end
+        credits-=1
+        local ok=pcall(function()
+            remote:FireServer(p,1,0,1,0,180,0)
+        end)
+        if ok then success=true;requests+=1 end
+    end
+    if success then contacted[p]=true end
+    return success
+end
+local function updateFreezeStatus()
+    if not freezeOn then freezeStatus.Text="Freeze: OFF";return end
+    local ready,seen,safe=0,0,0
+    for _,p in ipairs(Players:GetPlayers()) do
+        if p~=player then
+            if protected(p) then safe+=1
+            elseif eligible(p) then
+                ready+=1
+                if contacted[p] then seen+=1 end
+            end
+        end
+    end
+    freezeStatus.Text="ON  |  "..seen.."/"..ready.." contacted"
+        .."  |  "..safe.." safe  |  "..requests.." requests"
+end
+local function freezeTick()
+    if not state.alive or not freezeOn then return end
+    local now=os.clock()
+    if now-lastScan<0.025 then return end
+    lastScan=now
+    credits=math.min(cap,credits+math.max(0,now-lastBudget)*rate)
+    lastBudget=now
+    local remote=carryRemote()
+    if not remote then freezeStatus.Text="CarryRequest not found";return end
+    local available={}
+    for _,p in ipairs(Players:GetPlayers()) do
+        if p~=player then
+            if lastChar[p]~=p.Character then
+                lastChar[p]=p.Character
+                contacted[p]=nil
+                lastFor[p]=nil
+            end
+            if eligible(p) then available[#available+1]=p end
+        end
+    end
+    local n=#available
+    if n>0 then
+        cursor=(cursor%n)+1
+        local pending={}
+        local sent=0
+        -- Nearby players first for initial contact (50 studs).
+        local own=player.Character
+        local origin=own and own:FindFirstChild("HumanoidRootPart")
+        if origin and credits>=1 then
+            for _,p in ipairs(available) do
+                if sent>=1 then break end
+                local c=p.Character
+                local root=c and c:FindFirstChild("HumanoidRootPart")
+                if root and (root.Position-origin.Position).Magnitude<=50
+                    and not contacted[p] and sendFreeze(p,now,remote) then
+                    sent+=1
+                end
+            end
+        end
+        for k=0,n-1 do
+            local p=available[(cursor+k-1)%n+1]
+            if contacted[p] then pending[#pending+1]=p
+            elseif credits>=1 and sent<batch then
+                if sendFreeze(p,now,remote) then sent+=1 end
+            end
+        end
+        local missing=false
+        for _,p in ipairs(available) do
+            if not contacted[p] then missing=true;break end
+        end
+        if not missing then
+            for _,p in ipairs(pending) do
+                if credits<1 or sent>=batch then break end
+                if sendFreeze(p,now,remote) then sent+=1 end
+            end
+        end
+    end
+    if now-(state.lastFreezeInfo or -math.huge)>0.55 then
+        state.lastFreezeInfo=now
+        updateFreezeStatus()
+    end
+end
+local function setFreeze(on)
+    if not state.alive then return end
+    if freezeLink then freezeLink:Disconnect();freezeLink=nil end
+    freezeOn=on
+    credits=cap
+    lastBudget=os.clock()
+    lastScan=-math.huge
+    cursor=0
+    requests=0
+    table.clear(contacted);table.clear(lastFor);table.clear(lastChar)
+    paintFreeze()
+    if on then
+        if not carryRemote() then
+            freezeOn=false;paintFreeze()
+            freezeStatus.Text="CarryRequest missing in this game"
+            return
+        end
+        freezeLink=link(RunService.Heartbeat,freezeTick)
+        freezeTick()
+    else updateFreezeStatus() end
+end
+link(freezeButton.Activated,function()setFreeze(not freezeOn)end)
+
 function state.shutdown()
     if not state.alive then return end
     local wasOn=state.blockOn
     state.alive=false
     state.blockOn=false
     state.blockToken+=1
+    freezeOn=false
+    if freezeLink then freezeLink:Disconnect();freezeLink=nil end
     for _,conn in ipairs(state.connections) do
         pcall(function() conn:Disconnect() end)
     end
@@ -327,4 +654,4 @@ function state.shutdown()
 end
 link(close.Activated,state.shutdown)
 refreshToggle()
-print("[MINI TOOLS] Loaded. Drag the header. Announcement + Auto Block ready.")
+print("[MINI TOOLS R2] Announcement + Auto Block + Freeze + Safe List | @"..player.Name)
