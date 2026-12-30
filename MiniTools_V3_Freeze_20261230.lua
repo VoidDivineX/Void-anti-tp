@@ -1,12 +1,12 @@
 -- MINI TOOLS R2 | V3-inspired Freeze + multi-player Safe List
-local BUILD="MINI_TOOLS_V3_20261230"
-local URL="https://raw.githubusercontent.com/VoidSlayerXX/Void-anti-tp/7da69120b9bb7969f3250463f5e3adaaa748f1f5/MiniTools_Announcement_AutoBlock.lua"
+local BUILD="MINI_TOOLS_V3_20261230_3_USERS"
+local URL="https://raw.githubusercontent.com/VoidSlayerXX/Void-anti-tp/b2e947e384a282467d779435867212595b8ac15c/MiniTools_Announcement_AutoBlock.lua"
 local stamp=tostring(os.time()).."-"..tostring(math.floor(os.clock()*100000))
 local ok,code=pcall(function()return game:HttpGet(URL.."?v="..stamp)end)
 if not ok or type(code)~="string" then
     error("["..BUILD.."] Source fetch failed: "..tostring(code),0)
 end
-if not code:find('local ACCESS={tmkmakerloui=true,suley596=true}',1,true) then
+if not code:find('local ACCESS={tmkmakerloui=true,suley596=true,kaximbojorge=true}',1,true) then
     error("["..BUILD.."] Cached/invalid source - authorized gate missing",0)
 end
 local fn,err=(loadstring or load)(code)
