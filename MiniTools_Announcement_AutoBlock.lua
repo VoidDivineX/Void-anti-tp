@@ -1,5 +1,5 @@
 -- MINI TOOLS R7 / Incoming Bring + V3 Freeze defense, TP Walk 140, Anti TP/Grab, Anti Ragdoll
--- Standalone resizable mini UI with exact 5-user access gate and protected-player Safe List.
+-- Standalone resizable mini UI with exact 6-user access gate and protected-player Safe List.
 -- Uses the same announcement and block remotes as the full hub.
 -- Remote responses are server-controlled and not guaranteed.
 
@@ -9,12 +9,12 @@ local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 local player = Players.LocalPlayer
 if not player then return end
--- MINI TOOLS R7 / FIVE authorized real Roblox usernames only.
+-- MINI TOOLS R7 / SIX authorized real Roblox usernames only.
 -- Print the detected username so an old auto-executed script is easy to spot.
-local ACCESS={tmkmakerloui=true,suley596=true,kaximbojorge=true,itzme_alex1214=true,jemyynew0=true}
+local ACCESS={tmkmakerloui=true,suley596=true,kaximbojorge=true,itzme_alex1214=true,jemyynew0=true,freepalistine7845=true}
 local actualName=tostring(player.Name or ""):lower()
 print("[MINI TOOLS R7] Checking @"..tostring(player.Name)
-    .." | Allowed: TMKMakerloui, suley596, kaximbojorge, itzme_alex1214, Jemyynew0")
+    .." | Allowed: TMKMakerloui, suley596, kaximbojorge, itzme_alex1214, Jemyynew0, freepalistine7845, freepalistine7845")
 if not ACCESS[actualName] then
     warn("[MINI TOOLS R7] ACCESS DENIED for real username @"
         ..tostring(player.Name)
