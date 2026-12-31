@@ -1,5 +1,5 @@
 -- MINI TOOLS R7 / Incoming Bring + V3 Freeze defense, TP Walk 140, Anti TP/Grab, Anti Ragdoll
--- Standalone resizable mini UI with exact 4-user access gate and protected-player Safe List.
+-- Standalone resizable mini UI with exact 5-user access gate and protected-player Safe List.
 -- Uses the same announcement and block remotes as the full hub.
 -- Remote responses are server-controlled and not guaranteed.
 
@@ -22,6 +22,40 @@ if not ACCESS[actualName] then
         ..". Display names do not count.")
     return
 end
+
+local HttpService=game:GetService("HttpService")
+local OFFICIAL_BANS_URL="https://raw.githubusercontent.com/VoidDivineX/Void-anti-tp/main/VDX_Clan_Bans.json"
+local function approvedNotRevoked()
+    local ok,body=pcall(function()
+        return game:HttpGet(OFFICIAL_BANS_URL.."?mini="..tostring(os.time())
+            .."-"..tostring(math.random(10000,99999)))
+    end)
+    if not ok or type(body)~="string" then return false,"OFFICIAL_BAN_LIST_OFFLINE" end
+    local valid,list=pcall(function()return HttpService:JSONDecode(body)end)
+    if not valid or type(list)~="table"
+        or type(list.bannedUsernames)~="table"
+        or type(list.bannedUserIds)~="table" then
+        return false,"OFFICIAL_BAN_LIST_INVALID"
+    end
+    for _,entry in ipairs(list.bannedUsernames) do
+        if type(entry)=="string"
+            and entry:lower():gsub("^@","")==actualName then
+            return false,"USERNAME_REVOKED"
+        end
+    end
+    for _,entry in ipairs(list.bannedUserIds) do
+        if tostring(entry)==tostring(player.UserId) then
+            return false,"USERID_REVOKED"
+        end
+    end
+    return true,"APPROVED"
+end
+local permitted,reason=approvedNotRevoked()
+if not permitted then
+    warn("[MINI TOOLS R7] Access blocked for @"..actualName..": "..tostring(reason))
+    return
+end
+
 print("[MINI TOOLS R7] ACCESS GRANTED to @"..tostring(player.Name))
 
 local shared = _G
