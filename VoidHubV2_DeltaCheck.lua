@@ -1,190 +1,29 @@
--- VoidHub V2 / Delta diagnostic. Read-only checks until the normal V2 runtime starts.
--- This helper leaves the main V2 loader and whitelist unchanged.
-local Players = game:GetService("Players")
-local LogService = game:GetService("LogService")
-local player = Players.LocalPlayer
-if not player then warn("[V2 DELTA CHECK] LocalPlayer unavailable"); return end
-
-local pg = player:WaitForChild("PlayerGui", 15)
-if not pg then warn("[V2 DELTA CHECK] PlayerGui unavailable"); return end
-local old = pg:FindFirstChild("VoidHubV2DeltaCheck")
-if old then old:Destroy() end
-
-local gui = Instance.new("ScreenGui")
-gui.Name = "VoidHubV2DeltaCheck"
-gui.ResetOnSpawn = false
-gui.IgnoreGuiInset = false
-gui.DisplayOrder = 999
-gui.Parent = pg
-
-local panel = Instance.new("Frame")
-panel.Name = "Panel"
-panel.AnchorPoint = Vector2.new(0.5, 0)
-panel.Position = UDim2.new(0.5, 0, 0, 14)
-panel.Size = UDim2.new(0.94, 0, 0, 326)
-panel.BackgroundColor3 = Color3.fromRGB(18, 19, 23)
-panel.BorderSizePixel = 0
-panel.Parent = gui
-local limit = Instance.new("UISizeConstraint")
-limit.MaxSize = Vector2.new(420, 340)
-limit.Parent = panel
-local corner = Instance.new("UICorner")
-corner.CornerRadius = UDim.new(0, 12)
-corner.Parent = panel
-
-local title = Instance.new("TextLabel")
-title.Size = UDim2.new(1, -74, 0, 36)
-title.Position = UDim2.fromOffset(12, 4)
-title.BackgroundTransparency = 1
-title.Text = "VOID HUB V2  /  DELTA CHECK"
-title.TextXAlignment = Enum.TextXAlignment.Left
-title.Font = Enum.Font.GothamBold
-title.TextSize = 15
-title.TextColor3 = Color3.fromRGB(250, 250, 250)
-title.Parent = panel
-
-local close = Instance.new("TextButton")
-close.Name = "Close"
-close.Position = UDim2.new(1, -42, 0, 6)
-close.Size = UDim2.fromOffset(34, 30)
-close.BackgroundColor3 = Color3.fromRGB(48, 48, 54)
-close.Text = "X"
-close.Font = Enum.Font.GothamBold
-close.TextSize = 16
-close.TextColor3 = Color3.new(1, 1, 1)
-close.Parent = panel
-close.Activated:Connect(function() gui:Destroy() end)
-
-local output = Instance.new("TextBox")
-output.Name = "Results"
-output.Position = UDim2.fromOffset(11, 44)
-output.Size = UDim2.new(1, -22, 1, -88)
-output.BackgroundColor3 = Color3.fromRGB(29, 31, 36)
-output.TextColor3 = Color3.fromRGB(240, 242, 247)
-output.Font = Enum.Font.Code
-output.TextSize = 13
-output.TextXAlignment = Enum.TextXAlignment.Left
-output.TextYAlignment = Enum.TextYAlignment.Top
-output.TextWrapped = true
-output.MultiLine = true
-output.ClearTextOnFocus = false
-output.TextEditable = false
-output.Text = "Starting V2 diagnostic..."
-output.Parent = panel
-
-local copy = Instance.new("TextButton")
-copy.Name = "Copy"
-copy.Position = UDim2.new(0, 12, 1, -36)
-copy.Size = UDim2.new(1, -24, 0, 28)
-copy.BackgroundColor3 = Color3.fromRGB(62, 66, 77)
-copy.Text = "COPY LOG  /  OR SEND SCREENSHOT"
-copy.Font = Enum.Font.GothamBold
-copy.TextSize = 12
-copy.TextColor3 = Color3.new(1, 1, 1)
-copy.Parent = panel
-
-local lines = {}
-local function log(s)
-    local message = tostring(s)
-    print("[V2 DELTA CHECK] " .. message)
-    lines[#lines + 1] = message
-    if #lines > 18 then table.remove(lines, 1) end
-    if output.Parent then output.Text = table.concat(lines, "\n") end
-end
-copy.Activated:Connect(function()
-    if type(setclipboard) == "function" then
-        local ok = pcall(setclipboard, table.concat(lines, "\n"))
-        copy.Text = ok and "COPIED" or "COPY FAILED - SEND SCREENSHOT"
-    else
-        copy.Text = "SEND A SCREENSHOT OF THIS PANEL"
-    end
-end)
-
-local subscribed = LogService.MessageOut:Connect(function(message, typ)
-    if type(message) ~= "string" then return end
-    if string.find(message, "[VOID HUB", 1, true) and
-       (typ == Enum.MessageType.MessageError or
-        typ == Enum.MessageType.MessageWarning) then
-        log("V2 LOG: " .. string.sub(message, 1, 190))
-    end
-end)
-gui.Destroying:Connect(function()
-    if subscribed then subscribed:Disconnect() end
-end)
-
-task.spawn(function()
-    if not game:IsLoaded() then game.Loaded:Wait() end
-    log("STEP 1 / Username: @" .. tostring(player.Name))
-    log("Display name: " .. tostring(player.DisplayName))
-    if string.lower(player.Name or "") == "whost4y" then
-        log("Username matches WhosT4y's V2 whitelist entry.")
-    elseif string.lower(player.DisplayName or "") == "tay" then
-        log("NOTE: Tay is a display name, not an access username.")
-    end
-    if type(loadstring) ~= "function" then
-        log("FAIL STEP 2 / Delta does not expose loadstring.")
-        return
-    end
-    log("STEP 2 / loadstring available.")
-
-    local url = "https://raw.githubusercontent.com/VoidSlayerXX/Void-anti-tp/main/VoidHubV2_Test.lua"
-    log("STEP 3 / Downloading V2 main file...")
-    local ok, source = pcall(function()
-        return game:HttpGet(url .. "?deltacheck=" .. tostring(os.time()))
-    end)
-    if not ok or type(source) ~= "string" or source == "" then
-        log("Cached URL failed; trying plain raw URL...")
-        ok, source = pcall(function() return game:HttpGet(url) end)
-    end
-    if not ok or type(source) ~= "string" or source == "" then
-        log("FAIL STEP 3 / Download: " .. string.sub(tostring(source), 1, 180))
-        return
-    end
-    log("STEP 3 / Download OK: " .. tostring(#source) .. " bytes.")
-
-    log("STEP 4 / Compiling V2 package...")
-    local compiledOk, compiled, why = pcall(loadstring, source)
-    source = nil
-    if not compiledOk then
-        log("FAIL STEP 4 / Exception: " .. string.sub(tostring(compiled), 1, 180))
-        return
-    end
-    if type(compiled) ~= "function" then
-        log("FAIL STEP 4 / Compile: " .. string.sub(tostring(why), 1, 180))
-        return
-    end
-    log("STEP 4 / Compile OK.")
-    log("STEP 5 / Starting normal V2 now...")
-
-    local finished = false
-    task.delay(20, function()
-        if not finished and gui.Parent then
-            log("STEP 5 / Still running after 20s; send this screen.")
+-- VDX packed distribution for VoidHubV2_DeltaCheck.lua
+-- Reversible encoding; making the repository private is necessary for confidentiality.
+local _abc=[=[!"#$%&'()*+,-./0123456789:;<>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ^_`abcdefghijklmnopqrstuvwxy]=]
+local _map={}
+for _i=1,#_abc do _map[string.byte(_abc,_i)]=_i-1 end
+local _data={
+    [=["w3u$kyjVhOt"t>4>&Z8'J-kvg1huEMVn,.:ODsB'f,$skR)!gjVj_U@WZXWslS.hX7sm&E4h!e5#et1ZT.P$WX34$FIAN/05GsciHVJ,eo@$x5YRqO"GF.*ieNL7PgU(?91!#w)$;M*XRx+;2Qr:*.9L2"Y9jE#rDxfW@xy-v.oZ!ns);j5OmtwZ$@t-L$ULW#v4E).R):f4#q4VX'e@D(k$HCyFj,ni+a(kFn<q@Eb?A@6)W3-82'@1!tXITEZ-.$77;T<_"*8v(Q4JsRbUYn@>cX8O<cHAupfO?<R(>oUCesF,o8Yx9`<oB1CrE8OEytNjqHa0Bt9cgSJ;"rC!A)KKZ2TPMMB.Av?X_E#'hfT2kx/o'P2rg''Mg`L^8m),N"ay99At(q#D(/ew"hDNLXmoBJ>AO?1-RV`eqLFDMt<d2'0_`'(h9rwPSd5TviK.b?>e&O$umL,m0(l?J@LWe*x;1keu"T6`HZ.R4E17B3Ai`Ik`Et&fnG$7%43qZ822fbO:5nFLdB$v'NXhg()8fdpM;<X7C@GjB9)n!f;(_gT>C9$GfZwb4^7Gau<7yNZfLr07:WnI6xk@Ml;hO#N?P*p?TW";(apFFkvsNmO6DEL.;:&Cq55)4Ns4*.CV>AW5B:OdmREyCTGxk`J>JRB""J?lZ.D8FM`JJw>@DEg:feK#OpW.iO0M^"'O0(#qM"ESX4Bp"B<uu`,y./tjnA_+_D<yy2Jcv0G@Fs#hh/QaVW3TU!C"iH"ZNBcl?Z2kiECfp;+Ov"*^fuHW<f5;8!91P,@.$Zu&Fhl_J&N:?CgFw3C(NCUvToLO3:jq6R'Ok+eHc+lYsoNSBy+v;,EY2>Cap&gg?uPGfrQH/V%WKos1CfX6+/^/d3).E0gRnre_91Z,bgC!.0jd"!c7de8:kGfhYZ,<I2v:<*nTwfkgG3S?B5L2fK$6t,,*`pJ*pKE2_@BJU&q`re7&EuXFgnI"FKV&4JS)eT+w3Nr+W4Ixh/T"?N9%mi+H.RarlN;@`JuZYb,nnJchSHp?xN+D7I`mx+Dua;mpp3',XL0h;'sdTnY#f2ch,(gOu_5`o*MSC+).SZ%9XDD,;t?Slp!LcmFi.d%1V@tJ)+`3dTxv/^pD1f^cbFI)*ws'-RpV?eQB6_3%$"wQLhc"?clh-TFr?A93L9,0I9i(PZw6F#n9CG?K6ViZ!6nfU;7J`*.c(2_BHvTr"jWQ<?0>E"bp>d^2tjVaIOKB.m36AO7m<#7ZCg+tgxQEANY@tjFaq2gXyocf,SHcl$72-dDsn5u>XPgovkI#a%^'-V4ng1:@-c>f+k6#tU/4dONbl>0bjdR,>"@WY9E^5oZ_^i!A835w?FHS+Y6v,oNIUX6rnD1e@hIt:T(c?hl<qc?_X8U`_7"#x$ucZX1$ay0<x>a8qJ;AZa7ol,hq8%R2$/Rp&!M/MQqb<PMr>"TvV4Ymgou!'7IbuAo/@u)@e#'lc(T@v/6cY@mT?<n#S$3F1HgI>;-+JjV6,wucfKj>iSZMMSVBEd!P0i^!ihBLX+axc`0%WlQi9J(yqh.5VhOo0xm)*NHv!"(&Hp`Z5xkpB&#"G<6gXb..Um5!8-+ox$#F"e-?Wo_RuYOhC$I"X.j'-N/tfQMsMeRltC6#sd%!aeY!hh7#%O.Sr$&/gyBNGN?xX5q*DCwp$h5$VD"sGX#x`x_"5D1d3h,u)chPju,IPMlq4IsZa)9K8/+o.Ssci?Khv(lI'/?ZBdQLUFnB7Bq;R%>cuIM05^<a^`A_FFDuL)';1Os'A"rQfInJA5D-u7RO?0ja2FQSCux9;,2MO1iBpB_fu#MDr%sF.w28C_9!y&`bk/^K%<B!'5b37u<rApZfc'48VM)h8mB:nl!e8IN4tb0!D&Cv*?cl"RHXMkMq,UF010cT`Qp@NVxGi:,06._4a#D1aZRIasc4!)/3c.w<JHrlh$bu#OPyMP@A#j,:f*ZnibMl:rv'mU@VU&?n%lFaUxruP6.epe/QjNrb)AH:v3Z)%@x,oO-tEpaL&J:^Mt4wj#'+nU#vY;YQ/"?/MR&w!?:l_?)&Q4X^fYoaDSVS!CG4vnm>_eP_G'O.3&93SD3(<xZi+(-pL3rb>+"rL!<h(4Pl:&eSAC`:;APef2_WR(k"@5o1y.j8G8yB*n:pFYmrmBbIbt.l+Z5pKtW__Qr%$yjAoZeF(-G3VkA;+2Y,3f*#W.7:9OR7PO0:XLPHN9BEH"fUr-aJ)pCi!KEx1s"2,$;VuXt%7u"k<(FJP.S%OsyyfMFUwLwr/#89`YX+#?L-m/SM%Y-9a^*)9qM_V+F%Y5Dec?lPf,%s6)OmYg/Iscx#:HBFWE11bfvPj&LoeQy3N,!Jw9+#H<KhFiJ&K;u%F8-bYo&.VOGZKb<s7HXdr5$l-1oU1h)b<p8G@ws>b2ET)<sBV5ibykw#*hX$v*$gfLLa;)$U">@T4x/S))$EvLem(hQGJLBD%20k<opWZbmrljP3/FM!/1+w2m93!0^fcmd<Jaqr"XcEKR+,gnN2DHe7!!b8)in7Ig.DxFQJtK#.9l"G`Qms#V%ApdD>VxE+&ZDDreJ4xp1Vbv-tRH)'h,>9h,wq&Q.q3O$qqIs*C"7<hFU?1iDPX)%O.2TYCt@ev/6XAJA0D!3)3Yss,aI(a<Us/?AY%b/kPJiK@mLjNrgDf:,x1i4yPa_L"&vfe2AsP$P8bM'4Hw3_HV9FABl?H-^m7'bCo'$QGr&QBs+'!.OsXFkZ!BJiHZb%(,JT^8:,G^Lvm!aLX:dU)IVRo$nisvu2;/N/uV.!0P7DTpol$u`b_;NB;^xY/1+w?mtK*)v:^U':Cj"y&M02%g,6J`Yf4A(@@k+G!"Do<vK.HNhZ>w'1js$,q2qQ^YoMoi5l2J8?"cE2nT&plO9T4+7>UsK#:<?ff4f9HeRlt(6#M5H#Xdo;ja(*JR&2gJ&qsdwNC>Qn_)bix?lQ:5)g'A^m"$?Pp/VA5E0:IM.3tUAiH9YqMs-6*6!K8Z;0wvxdV3N-KX/6X9O#KC)$c$pW?LXHD:so34aH!PYA?j3VYSRhA;Qbp/2C_pnS+XnN6$P,89&-r88;e5lxRGZLw8NK5^W@:!!34;T<kffAAO8G.V#oc`jnOyYnZN*Ayy5QI6@FpQ,28SYN<*$F$:++$8wT7MsS<RN7'E+?TSD((apFFeO4%Okx)?+1kGyjm>IEPbYD38Cw5WK-%/w.uXrE$a@Rx'13/8,"Y7;dM9rXpPj,2Q6_/Vg+F9?7bvoY(jTS/@Hbc`1Z$Fl/q)6wF3T2G8J2dBAVKen,`&o,+2MbD<3BGIZsvkcXj"T3Y@^Lm79RxkuT@';!iCh.51(Hsu"XL<LVY%ZmDPu2O$XCU(vZ,Qtr:I`'I^,JM5%x1%gL5m`j&yxv&m2/Y@_$5igaPxxlQT$85_/H4?"<A?nrqUO8"g%4B/oZ*X$Oq8N"V5^6H1#1#7Zpja$mZoYKGPF:K&sx>d^L.l?+vkL:W)RH;4F-'ep@AiC$/'QEJTj'FNmtj*<3OokK8e50E%/+BfgLrbl"c_xNXT06vl:,C!Zrj)4uXOPi8-!%L1R:ml+,j;^Chix/f>>at)Talb+&Xqa?#!v`"`/RfHeu%IMYsX^vrBVO(a59w8Tdmk!dPLfl)#bM-T6t)fuPIpbSS)BMS<(;"G%l:P4W9&a9F7<c73b^rrVd9Mor@r&?B0aP>/1Gu-f0Y6WW2Mu;"C&:6.lX?8Oo<qyh.-%f7s4EH;$&IxT;Yx2ENHJeC4x.eq26Ftq#_+m/d3s$-SO1$vTTK-v9LjI!,7iF$9ChQRGINyfmBTk@A$4@('5kof),dTNN/J@.76",WyS&ioer-L#+tSaF$#RRuoGm2Ykg0sJ9Z3p'It_jc?Fu'T_hl:>EmHF#Xdo;Qf,2SQcIUP;f/dasG>#/XrQf/.,1#oEI1nBvZiPS`y*!WHAbX&*H%UAj&h;MKA;s57Y.BK(gY0NlXn<)Sy4);1(ILd?ZCCX_#f"D/>)Ix.qp_9qM'+T_*@uj.6g2$/Loj3t&?q7c!UMg8t4w'89`^1O4^)qQIbhQ?6C>b>Cap#h)y1_BYvJj/SMiUornPMq$I#dJ%@>x4!5N2q,j#n^E,t$!$hK^7Rli+Mr1cTfot_r;e2rn>vKT;flv$?QLX.S/p"UCe&,/`OX/Z*B)#(u'-.S$_+^aWQdHMy0i9y?/hgH)oK3jMWORTtH^7#0:o(oUj^(4njb6#S*"+iWn%o,ApI7RTJ#ms2EBwCQi1mIdM^AyX?wf@e'*Evao.o:dYhfX>Cl'NJ:)>GfPNAvCPI$e.?Z/yJ&7KDDYOti(BupI<+_rl3Y<.w7b_qKZBrJdo4Y>C5r*X,)LvFrg*fUa2#!",VLb`.GQIleT?"n9g$OdE,k!'@mI(4jpB2x$+mF&Lo_Fne1JGnD^2)%<e`@6KIvt,@o8V^Kj6yeN_du&OyS(k(y&93)SJLux`S"v,IP3?2//o0^&q1m;RW4ZY%E2>VqF"fpnkYSd@PR^3$0JeOF5_x<6c<14nM:667$t+I_:o*A'g.CQ#dT1$r8P^y8nX`YhVYJRMHdL)6.<ZmBtEx?-WRsq6H:/'$IxxF@K@O9STZxK0'i1Qe))WtCibD*%QDjM687"Wn)('HWWt>a/H*98@03N(xn:>o%r@t(,1eDHf1lSS-b7y`RYSE,G">^hS7Y8TblYD8DlSL6.*'r4Y$QZCGPP!kk+O*_8E$(c"X)qicV?Dh<J_a@.1K&OTks2B,Z.v*&:1j95$Q7QdfPYn9SE%W)>clp<?x_:4S"v,2kp8^)1KNZ6nv+hhaV-N)/<y:$,A+Not@EW^THkqPG(kE`""J,7LZ"/imn5U1"f1'R&N$7.e,UsgRC8Td;J4csqjo6sgD0Yn.+gL3+ve3ttLrksq``qXH?!Yo3%iO.i@;uCd4d)%9qVI8%5`8*NZpaXK;V`!?qFTH?_ajEYI1)x-KP6k(mnYhVLbvK_FTOaI"*;-(lY7C^EDcxQH$'Y8tZI1">K(fl^!*dT`CX<4tnBb>A_PHQk&kbG,$.Q4a5$dnWB,Fq_L>90__a7+?A)$w61VBav0#(%Ynl2'IisLo3lDNdQ/8&&3k<J&hmZjf1#JLhZxR+-!5.uoR>G%a$jM.AAG"h,#BfsauK7ku"js&G(:3R)1+xbfmfb!eQFjB$t,vp*.NmIRBfH(NMu_h>_qeOsG<^s`(8bqC:pJ%2%Q.Ode9e4aY3mgGDLm`It:1jhieSag11/B#XG+1+#flnPTT&WTXUiU<!hQ_%Mx';Uy6;t.Z3BS3(-Q?c@(*&rDoiY2D!e4BT3(mog%dfc!U1h8t4w'89`^1O4^)qRe!3UIZoHg>CySQTD7;nAG)'P2h/_*rK2IYV"_HuJg&#Q2.L*OuvVsiZJOL47>:$<#v4&!K_NFjfot`3<,pb0<'x`!S)/k!SACxf+_D&st'20imS#_E/C3uN5"`A1uw"AiYRQlo(1n+l5a7`RLY7DNbt'joBRlhb,SiS1M4hAaa^9n0@!lfonU%?ZY5/CiF0B57.7gqBrJQfNWSPD`2JNs2ItKESK@O9SRMn*y?%2O69SC$+lZPC`iBLu8>%fGx01k1:m;cRf,m$8w/65?jnUyxY^(L/0H`XH/4Z'L"RE.KPc!hoq7ws4%*Ivy4Pl9ddLYb<>%U$WX)&7G3iafF"A_ee92IF_gv##j!mq5SA5FbU30JkAQmU;%:LUnM$8STM6$8RP"ku)uUOPJvnBl_WX49qv#NYk@.P,j6h2+''DVn53^VqIlE0%5jk!.&vha;%ZYZHl#HJ:TZ!#9h/@LW@qqM;'T<5aV`s@@'AUQg;9mQjOM^:iI"GY9:7t^/!e3.$C:b01yXx`.`t+`#qaoH%hN1ItKEIK@O9SRMn*y?%2O6%6TC,trh9j^al8s9f1aA;H/s0w,GejF1csr/SMukZ!vGRr<&77@yW_%5:LvA^N5/#Luh2Q%6@#q89`^1eT#")h/W%L;H&`j$n`l(TB>jwGP.%cDjYHJu?twNq#sao1?kRV4ZaF(`?9gGZOw9M6_epF>d.`KMte$ZL"hy(&3ljB<'x`7lsQZnT^)?C,ZF5xe<<LbV"7#i2oR/>.8<y/_,d24^)67*J<nQ%1)c3;NT6)TeQI<P$t,vp++K/Le+N+oT!CfL*#:TPpng0B^.4e1A>w9HBK7JUn;L"hsX?tZJ;5+#-tNcgiFU%7MrW;H7XLn29Ns;*i`B7qiFPFG;$U!*'*X`8Y2)JG,c:wG/Pw/Wu%Pahu:e*b1h6p7.QnLyb@gP6buK-U<f@3#<Ij^kOo)/YR++?u'Fa1n>A_PHi&U&!7e:Z,B:KBojK52hn-yJJC99.p2(X'0`y/4&v8n0"8V^Kj(P_U:kuWrNU!,aV(nLHR"v9@XQdHAxkvKeGCgi^eVj1vPoe.%3Cs1".5##6u_%kO7aX'B64>j.H#9^rSrB(a"k`7$'CLJOr*&0IPQjODdj`O*V&h:<Is)M7XXrQlaIht@I01jNsb0eBms`owsJ<1J)GcNPrK@P'-Nri86ITqG>9GEBKPLfp^LU<dx<chwX:-FrVVY&;0A@gEVD)J:>YCU(PbYK4W1mKT0-r8Alu!KqxbyOy)<.8`J$s0;;d9eM(h,PL3>A."J(DQ_AePtMVC7_Q,.qP/!q1b6Xq$n^QJyN`P0h&c`t8:QQv5$x"8NBvG$V%w#e7R50K@pg9??U(%&JUtsS"u3xkvsRZ01.sUcHOsdoonly?i_u0JmjSpt`Rq8^*WIg4?F(U:151Tj&yS#dmyEw"G5LT">xaji'7haR&)n8>`!PZUM3sQssoF/+p:j;Dd<atZ_:.SUWjNV&s!#`IxwX,Xt:3%d:NyO?X6&`6t<Ywc"-H*PH:LK"b*d7#r;,rXTAD3,klSf-;qUJYCT:ur>QdTG)7He)$(F`gd8vIbr:O""@_qJ(gn*lRO$"Yl^)v55Zw3l*wo.nlWSMtG+D:Q.V#Z_lyIN-q$FAc+pD0'J;/k$`?OBHv9Lj.<,.C:EFU_BMtw6ao.hcJ&3lj'?Rh2BvV`"+ky%wv05OjvoTf'vLE:2n#1DUiF$#RRaa:(CTXm/n4@lL0'IB.ug0+S-MB.Dv9q1gJ64%P,ct&%Qk<'-V*$Ho9pud(JX7&OaBxGQH.8wBkZY2)GWq"Sm3%+XT4_0lod1_riT_,FK">I%b!`R#BlxIqjvpZ)A(bEvG?ZCCXZ)mB>AekYX4'oJ*Y<.w-rDxfW3fnH)4^-;dog50ypDpxP"?c7M89`Z`O4^)qjYSY&FIe`r>Bn;XeT<@E+H6xu.V@+gX"94wXS&jd+P/38-Z!I``ErE+ZH0K$;Kc@;8n+Q$Mr1cOfot_r<Cm+p<,"6El1vH8t;4QB@o5GRnVcoeay?e%+IXH/5"a'DmVAY?npeN&J;"N_"(xMxg/`76c6asm$t,w1*a?EihFDN4j`6%q>bHgmUNM#,nPNHZ."hBk"'&aEtb9lUs^?r,3%*:v0QcS5Ky9JjX1&B5E*u>S9R"U^dRfQdS?SpG)A%k$?YdeLXTRo>HNSxj4<Ix!vYUp)tx3DT7X!tF1fuLfaWi_LhhO@l%6@8a89`^1O4^)qLZ"ki5##G,>A_PH_e4V4+PD&TDjG,Xft,)mq#IxGB^e8L3A_LsvVn1o^GT<;:+v&p"_4WIMA4>FfkHJ@?Y'nw(apFFj$e&eQDjw;.7pb5_Oy,CWuCN4/GkX_F$#RRvN*7W`#H`2G*^L1'R6U1Ld1'PTZNx#8mtSB'iDQ6h*;<Zj^3b3*"+iWmvDmP`!,,,E3UeJDct5lZTAS%`$N6j0Qh,15:'*$gKULWd7eJF#XG*`9SDMpcT<6^M6ib4>&l.s3d.MWM<L)JF.G%_,_P5Ik0$e*S+s_Q-<6.p/8#o+_J+QFc!hoq"?c7M89`Z`O4^)qh&n"45ZRUJ((Mr*gHKC(CXT5KDjeBWm?>7qZ0R&*4QirR+ZgGi`;eluv9Lj.75*OCEM*Y:Mtw6afot_r7;I`"#>DV0l8L!VTai"E0+XB>uHSZVV"Q1!/EL*n5$BG^_%lnM`_.UVDG,+3839qILVKp.LcPWs5bJ.1"Zc?GN1fOnRC&32'I'TaNGLUlnIH2#C%NSH.O;a;sGX#x^)fpu3%+XbIxwX,cyG%;fiM>-96oUC!a2,vj"`+cPI$0A@3cy,.N"@ZUye_X6go+v/T%eyql-UnQG_J';iDR@FGmLSs'U_Ibv;Zb5v0c486qFEdPm-RU<_l>?>D;m>9DO:TCtmoBZ5q20OMW&UgPo1q"Vo;JZvwa4"<ahq&*inixu9@!&*3S6yyjMd:m9vSE%W1>clp<?x_:4g,jDOc99Rn/o1(;Y@i_#UZr`<-.AMK5$BGR_#%ynb#xa849;%/$y_0vcSrrOO4I:L89Kc$,sDH>hEvR6O.iPC*!Mi-pmU<iXp3/iAGteK3)V*5ZSDffZg$6x3_tHIIxwXGK@O9Sd1e;u#^wYM9H/Gvie)O>PH9Y,@$%xU#ZS@/m8"(kCW1Y#.:,>yvxHU"vrQRZF>(D;;KsC*]=],
+}
+local _char,_floor,_xor=string.char,math.floor,bit32.bxor
+local _out={}
+local _limit=6796
+for _index=1,#_data do
+    local _enc=_data[_index]
+    local _part={}
+    for _at=1,#_enc,5 do
+        local _a,_b,_c,_d,_e=string.byte(_enc,_at,_at+4)
+        local _num=((((_map[_a]*85+_map[_b])*85+_map[_c])*85+_map[_d])*85+_map[_e])
+        local _base=(_index-1)*8192+_floor((_at-1)/5)*4
+        for _k=0,3 do
+            if _base+_k<_limit then
+                _part[#_part+1]=_char(_xor(_floor(_num/(256^_k))%256,((_base+_k)*17+29)%256))
+            end
         end
-    end)
-    local runOk, runResult = pcall(compiled)
-    finished = true
-    if not runOk then
-        log("FAIL STEP 5 / Runtime: " .. string.sub(tostring(runResult), 1, 230))
-        return
     end
-    log("STEP 5 / Runtime returned normally.")
-    local function findV2(root)
-        if not root then return false end
-        local success, obj = pcall(function()
-            return root:FindFirstChild("VoidHubV2", true)
-                or root:FindFirstChild("VoidHubV1", true)
-        end)
-        return success and obj ~= nil
-    end
-    task.wait(2)
-    local found = findV2(pg)
-    if not found then
-        pcall(function() found = findV2(game:GetService("CoreGui")) end)
-    end
-    if not found and type(gethui) == "function" then
-        pcall(function() found = findV2(gethui()) end)
-    end
-    log(found and "GUI detected. Tell owner if it is hidden."
-        or "NO GUI detected. Send this full diagnostic.")
-end)
+    _out[#_out+1]=table.concat(_part)
+end
+local _f,_e=(loadstring or load)(table.concat(_out))
+if not _f then error("VDX packed code failed: "..tostring(_e),0) end
+return _f()
