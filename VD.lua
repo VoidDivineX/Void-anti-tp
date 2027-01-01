@@ -940,6 +940,87 @@ note(pages.Protection,"Anti Trip only restores your character; it does not trigg
         step("Death TP"]==],"unload anti trip cleanly")
 
     replaceUnique([==[__VDX_ROOT.__VDX_UI.TOTAL_CONTROLS = 25]==],[==[__VDX_ROOT.__VDX_UI.TOTAL_CONTROLS = 26]==],"Home active control count anti trip")
+
+    replaceUnique([==[        if incoming and recent and restrained then return true end
+        if restrained and __VDX_ROOT.attachedToAnotherPlayer(char,root) then
+            return true
+        end]==],[==[        if incoming and recent and restrained then return true end
+        -- Some carries weld the victim before setting PlatformStand/Physics.
+        -- Scan for cross-character welds every 80ms while unrestricted.
+        -- Never interpret our own active carry as an incoming grab.
+        if not __VDX_ROOT.outgoingCarry(char,hum)
+            and (restrained or recent
+                or now-(__VDX_ROOT.grabLastWeldScan or -math.huge)>=0.08) then
+            __VDX_ROOT.grabLastWeldScan=now
+            if __VDX_ROOT.attachedToAnotherPlayer(char,root) then
+                return true
+            end
+        end]==],"AntiGrab detect positive foreign weld immediately, even before Physics replication")
+
+    replaceUnique([==[            if inst.Name=="SendRequestGui" or inst.Name=="GrabRequestGui" then
+                fire("DeclineRequest")
+            end]==],[==[            if inst.Name=="SendRequestGui" or inst.Name=="GrabRequestGui"
+                or inst.Name=="GrabbedGui" then
+                fire("DeclineRequest")
+            elseif inst.Name=="CarryStarted" or inst.Name=="Grabbed"
+                or inst.Name=="BeingCarried" then
+                -- Positive incoming carry: send release before Physics,
+                -- PlatformStand, or a displacement threshold appears.
+                local stopOK=fire("StopCarry")
+                local declineOK=fire("DeclineRequest")
+                if stopOK or declineOK then
+                    __VDX_ROOT.allConnections.grabReliability.diagnostics.requests+=1
+                end
+            end]==],"AntiGrab send StopCarry on positive incoming carry signal before humanoid lock")
+
+    replaceUnique([==[                    local checkpointFresh=checkpoint and signalNow-__VDX_ROOT.lastCheckpoint<=0.40
+                        and (checkpoint.Position-pivot.Position).Magnitude<=14
+                    local canCapture=not h.PlatformStand and not h.Sit
+                        and not r.Anchored and h.Health>0
+                        and not isHeld(char,h,r)
+                    local heldCheckpoint=checkpoint and signalNow-__VDX_ROOT.lastCheckpoint<=1.0
+                    if canCapture then
+                        __VDX_ROOT.grabReturnState.signalHome=checkpointFresh and checkpoint or pivot
+                    elseif heldCheckpoint then
+                        __VDX_ROOT.grabReturnState.signalHome=checkpoint
+                    end]==],[==[                    -- Prefer a checkpoint from before the event; an
+                    -- already-moved victim should not save the carried spot.
+                    local checkpointFresh=checkpoint
+                        and signalNow-__VDX_ROOT.lastCheckpoint<=2.0
+                        and checkpoint.Position.Y>workspace.FallenPartsDestroyHeight+80
+                    local canCapture=not h.PlatformStand and not h.Sit
+                        and not r.Anchored and h.Health>0
+                        and not isHeld(char,h,r)
+                    if checkpointFresh then
+                        __VDX_ROOT.grabReturnState.signalHome=checkpoint
+                    elseif canCapture then
+                        __VDX_ROOT.grabReturnState.signalHome=pivot
+                    end]==],"AntiGrab save freshest pregrab checkpoint at incoming event")
+
+    replaceUnique([==[        and (signal.source=="CarryStarted" or signal.source=="Grabbed"
+            or signal.source=="BeingCarried")
+        and (root.Position-__VDX_ROOT.grabReturnState.signalHome.Position).Magnitude>=18 then]==],[==[        and (signal.source=="CarryStarted" or signal.source=="Grabbed"
+            or signal.source=="BeingCarried")
+        and not __VDX_ROOT.outgoingCarry(char,hum)
+        and (root.Position-__VDX_ROOT.grabReturnState.signalHome.Position).Magnitude>=3 then]==],"AntiGrab release after 3 studs on positive carry instead of 18")
+
+    replaceUnique([==[            __VDX_ROOT.allConnections.grabReliability.status("GRAB DETECTED / old position saved")
+            -- If detection arrives after the carrier moved us, restore on]==],[==[            local reaction=now-__VDX_ROOT.allConnections.grabReliability.signals.at
+            local timing=(reaction>=0 and reaction<10)
+                and (tostring(math.floor(reaction*1000+0.5)).."ms since signal")
+                or "no incoming event"
+            __VDX_ROOT.allConnections.grabReliability.status("GRAB DETECTED / "..timing)
+            -- If detection arrives after the carrier moved us, restore on]==],"AntiGrab measure replication delay from positive incoming signal")
+
+    replaceUnique([==[        fire("StopCarry")
+        fire("DeclineRequest")
+        -- Release locally only when an incoming hold is confirmed.]==],[==[        local stopOK=fire("StopCarry")
+        local declineOK=fire("DeclineRequest")
+        if stopOK or declineOK then
+            __VDX_ROOT.allConnections.grabReliability.diagnostics.requests+=1
+        end
+        -- Release locally only when an incoming hold is confirmed.]==],"AntiGrab accurate release request counter for confirmed grabs")
+
     return source
 end
 ]====]
