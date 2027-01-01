@@ -1,4 +1,4 @@
--- VDX PRIME 2027 MAIN / Anti Farm multi-hit + Insta Void -100000
+-- VDX PRIME 2027 MAIN / Head UI whitelist + 2 HP Anti Farm detection
 -- Canonical entrypoint remains VD.lua. Loads the previous full encoded release
 -- at an immutable commit, applies only verified source patches in memory.
 local pinned="https://raw.githubusercontent.com/VoidDivineX/Void-anti-tp/53cb7b27b870f12d3f1b10a942a46138449306f5/VD.lua"
@@ -304,6 +304,112 @@ __VDX_ROOT.FARM_COUNTER_OFFSET=Vector3.new(0,-100000,0)
         __VDX_ROOT.V3Defense.FarmTelemetry.render(true)
         return
     end]==],"Multi-hit report emergency self-teleport safety lock")
+
+
+    replaceUnique([==[function __VDX_ROOT.farmProtected(other)
+    if not other or other==player or other.Parent~=Players then return true end
+    local username=tostring(other.Name or ""):lower()
+    return FARM_APPROVED_ACCOUNTS[username]==true
+        or AllowedUsers[username]==true or protected(other)
+end]==],[==[function __VDX_ROOT.farmProtected(other)
+    if not other or other==player or other.Parent~=Players then return true end
+    -- The Safe List is the single authoritative gameplay protection list.
+    -- Script-access accounts are not silently immune to Anti Farm.
+    -- Head UI exclusions (!UserId) and removals take effect immediately.
+    return protected(other)
+end]==],"Anti Farm honor Head UI unwhitelist")
+
+    replaceUnique([==[__VDX_ROOT.farmDedup={char=nil,at=-math.huge,value=nil}
+__VDX_ROOT.v3Rescue.farmHitTimes={}]==],[==[__VDX_ROOT.farmDedup={char=nil,at=-math.huge,value=nil}
+-- Accumulate rapid sub-2 HP damage changes for one confirmed hit.
+__VDX_ROOT.farmDamageBuffer={char=nil,at=-math.huge,total=0}
+__VDX_ROOT.FARM_MIN_HIT_DAMAGE=2
+__VDX_ROOT.v3Rescue.farmHitTimes={}]==],"Anti Farm initialize 2 HP hit accumulator")
+
+    replaceUnique([==[    __VDX_ROOT.farmDedup.char=char
+    __VDX_ROOT.farmDedup.value=currentHealth
+    __VDX_ROOT.farmDedup.at=now
+    -- Prioritize the V2 Anti Farm counter if actual HP damage lands]==],[==[    __VDX_ROOT.farmDedup.char=char
+    __VDX_ROOT.farmDedup.value=currentHealth
+    __VDX_ROOT.farmDedup.at=now
+    -- One 2-HP hit triggers immediately. If damage arrives as several
+    -- smaller changes, collect changes for up to 0.7 seconds.
+    -- Every qualifying damage event creates at most one hit record.
+    local damage=math.max(0,oldHealth-currentHealth)
+    local buffer=__VDX_ROOT.farmDamageBuffer
+    if buffer.char~=char or now-buffer.at>0.70 then
+        buffer.char=char
+        buffer.total=0
+    end
+    buffer.total=buffer.total+damage
+    buffer.at=now
+    if buffer.total+0.001<__VDX_ROOT.FARM_MIN_HIT_DAMAGE then
+        local tele=__VDX_ROOT.V3Defense.FarmTelemetry
+        tele.lastAction=string.format("DAMAGE -%.1f HP / %.1f of 2 HP threshold",
+            damage,buffer.total)
+        tele.render(true)
+        return
+    end
+    buffer.total=0
+    -- Prioritize the V2 Anti Farm counter if actual HP damage lands]==],"Anti Farm detect each 2 HP damage")
+
+    replaceUnique([==[    __VDX_ROOT.farmDedup.at=-math.huge
+    table.clear(__VDX_ROOT.v3Rescue.farmHitTimes)
+    __VDX_ROOT.stopFeatureConnections("V3FarmPlayers")]==],[==[    __VDX_ROOT.farmDedup.at=-math.huge
+    __VDX_ROOT.farmDamageBuffer.char=nil
+    __VDX_ROOT.farmDamageBuffer.total=0
+    __VDX_ROOT.farmDamageBuffer.at=-math.huge
+    table.clear(__VDX_ROOT.v3Rescue.farmHitTimes)
+    __VDX_ROOT.stopFeatureConnections("V3FarmPlayers")]==],"Anti Farm reset threshold accumulator when stopped")
+
+    replaceUnique([==[        __VDX_ROOT.farmDedup.at=-math.huge
+        __VDX_ROOT.farmReturn.char=nil]==],[==[        __VDX_ROOT.farmDedup.at=-math.huge
+        __VDX_ROOT.farmDamageBuffer.char=nil
+        __VDX_ROOT.farmDamageBuffer.total=0
+        __VDX_ROOT.farmDamageBuffer.at=-math.huge
+        __VDX_ROOT.farmReturn.char=nil]==],"Anti Farm reset threshold accumulator on respawn")
+
+    replaceUnique([==[    local protectedNearby=__VDX_ROOT.farmProtectedThreatNearby(now,root)
+    if protectedNearby or (tag and __VDX_ROOT.farmProtected(tag)) then]==],[==[    -- A server attacker tag identifies who caused this HP loss.
+    -- An unrelated protected bystander must not invalidate that proof.
+    local protectedNearby=not tag and __VDX_ROOT.farmProtectedThreatNearby(now,root)
+    if protectedNearby or (tag and __VDX_ROOT.farmProtected(tag)) then]==],"Anti Farm accept positively tagged attacker despite safe bystander")
+
+    replaceUnique([==[        if __VDX_ROOT.farmProtectedThreatNearby(os.clock(),liveRoot) then return false end
+        __VDX_ROOT.v3Rescue.lastAttacker=target]==],[==[        if proof~="tag"
+            and __VDX_ROOT.farmProtectedThreatNearby(os.clock(),liveRoot) then
+            return false
+        end
+        __VDX_ROOT.v3Rescue.lastAttacker=target]==],"Anti Farm tagged attacker not vetoed by unrelated protected bystander")
+
+    replaceUnique([==[                    and not __VDX_ROOT.farmProtectedThreatNearby(os.clock(),myRoot)
+                    and myHum.Health>0 and otherRoot]==],[==[                    and (item.proof=="tag"
+                        or not __VDX_ROOT.farmProtectedThreatNearby(os.clock(),myRoot))
+                    and myHum.Health>0 and otherRoot]==],"Anti Farm tagged queue proof survives bystander veto")
+
+    replaceUnique([==[                        or __VDX_ROOT.farmProtectedThreatNearby(os.clock(),myRoot)
+                        then sendOK=false end]==],[==[                        or (item.proof~="tag"
+                            and __VDX_ROOT.farmProtectedThreatNearby(os.clock(),myRoot))
+                        then sendOK=false end]==],"Anti Farm tagged final check survives bystander veto")
+
+    replaceUnique([==[    if name==" " then return false end
+    for _,word in ipairs({"idle","walk","run","dance","emote","block","parry","equip",]==],[==[    -- Nameless tracks may still be genuine R6 action-priority strikes.
+    -- Don't discard them before the action-priority fallback runs.
+    for _,word in ipairs({"idle","walk","run","dance","emote","block","parry","equip",]==],"Anti Farm unnamed R6 action can count as strike evidence")
+
+    replaceUnique([==[        __VDX_ROOT.refreshSafeMatches()
+        refreshTags()
+        saveSettings()
+    end
+    local function closePopup()]==],[==[        __VDX_ROOT.refreshSafeMatches()
+        refreshTags()
+        __VDX_ROOT.showStatusToast("@"..other.Name
+            ..(__VDX_ROOT.farmProtected(other)
+                and " PROTECTED from Anti Farm"
+                or " UNWHITELISTED / Anti Farm eligible"))
+        saveSettings()
+    end
+    local function closePopup()]==],"Head UI shows Anti Farm whitelist eligibility after toggle")
 
     return source
 end
