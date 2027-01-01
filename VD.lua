@@ -1,4 +1,4 @@
--- VDX PRIME 2027 MAIN / Anti-Grab eventless fix + Gamepass Inspector
+-- VDX PRIME 2027 MAIN / Anti-Grab and Gamepass Inspector (chat sequence removed)
 -- Canonical entrypoint remains VD.lua. Loads the previous full encoded release
 -- at an immutable commit, applies only verified source patches in memory.
 local pinned="https://raw.githubusercontent.com/VoidDivineX/Void-anti-tp/53cb7b27b870f12d3f1b10a942a46138449306f5/VD.lua"
@@ -19,6 +19,18 @@ local function __VDX_PATCH_MAIN(source)
             error("[VDX MAIN 2027] Source patch mismatch: "..title,0)
         end
         source=source:sub(1,startIndex-1)..new..source:sub(endIndex+1)
+    end
+
+    local function replaceRegion(startMarker,endMarker,replacement,title)
+        local beginAt=source:find(startMarker,1,true)
+        if not beginAt or source:find(startMarker,beginAt+1,true) then
+            error("[VDX MAIN 2027] Source section missing/duplicated: "..title,0)
+        end
+        local endAt=source:find(endMarker,beginAt+#startMarker,true)
+        if not endAt or source:find(endMarker,endAt+1,true) then
+            error("[VDX MAIN 2027] Section end missing/duplicated: "..title,0)
+        end
+        source=source:sub(1,beginAt-1)..replacement..source:sub(endAt)
     end
 
     replaceUnique([==[
@@ -61,71 +73,82 @@ local function __VDX_PATCH_MAIN(source)
         local sent,controller=__VDX_ROOT.requestTFKAntiGrab(now)
 ]==],"Anti-Grab movement recovery")
 
-    replaceUnique([==[
-    local function sendChat(message)
-]==],[==[
-    -- Gamepass ownership inspector for the same target field used by
-    -- the existing chat command sequence. This grants NO admin commands.
-    local inspectPassId=create("TextBox",{
-        Name="VDXGamepassId",Size=UDim2.new(1,0,0,40),
+    replaceRegion(
+        "    -- VDX chat admin-command sequence. Never infinite chat flooding:",
+        "    -- No background Carry Request Loop. Keep manual Stop Carry.",
+        [==[
+    __VDX_ROOT.section(pages.Extras,"GAMEPASS CHECKER / PLAYER")
+    local passTarget=create("TextBox",{
+        Name="VDXPassTarget",Size=UDim2.new(1,0,0,40),
+        BackgroundColor3=C.card,BorderSizePixel=0,
+        Text="",PlaceholderText="Exact player username",
+        PlaceholderColor3=C.muted,TextColor3=C.text,
+        Font=Enum.Font.Gotham,TextSize=12,ClearTextOnFocus=false,
+    },pages.Extras)
+    corners(passTarget,11)
+    create("UIPadding",{PaddingLeft=UDim.new(0,12)},passTarget)
+    local passId=create("TextBox",{
+        Name="VDXPassId",Size=UDim2.new(1,0,0,40),
         BackgroundColor3=C.card,BorderSizePixel=0,
         Text="",PlaceholderText="Gamepass ID (numeric)",
         PlaceholderColor3=C.muted,TextColor3=C.text,
-        Font=Enum.Font.Gotham,TextSize=12,
-        ClearTextOnFocus=false
+        Font=Enum.Font.Gotham,TextSize=12,ClearTextOnFocus=false,
     },pages.Extras)
-    corners(inspectPassId,11)
-    create("UIPadding",{PaddingLeft=UDim.new(0,12)},inspectPassId)
-    local passCheck=create("TextButton",{
-        Name="VDXCheckPlayerGamepass",Size=UDim2.new(1,0,0,40),
-        BackgroundColor3=C.card,BorderSizePixel=0,
-        Text="CHECK TARGET GAMEPASS",TextColor3=C.text,
-        Font=Enum.Font.GothamBold,TextSize=11
+    corners(passId,11)
+    create("UIPadding",{PaddingLeft=UDim.new(0,12)},passId)
+    local passButton=create("TextButton",{
+        Name="VDXCheckGamepass",Size=UDim2.new(1,0,0,41),
+        BackgroundColor3=C.blue,BorderSizePixel=0,
+        Text="CHECK GAMEPASS OWNERSHIP",
+        Font=Enum.Font.GothamBold,TextColor3=C.bg,TextSize=11,
     },pages.Extras)
-    corners(passCheck,11)
-    local passResult=note(pages.Extras,"GAMEPASS: Enter target above and an ID to check.")
-    link(__VDX_ROOT.allConnections,passCheck.Activated,function()
+    corners(passButton,11)
+    local passNote=note(pages.Extras,"GAMEPASS: Enter a username and pass ID.")
+    link(__VDX_ROOT.allConnections,passButton.Activated,function()
         if not alive then return end
-        local id=tonumber(inspectPassId.Text)
+        local query=tostring(passTarget.Text or ""):gsub("^@","")
+            :gsub("^%s+",""):gsub("%s+$",""):lower()
+        local id=tonumber(passId.Text)
         if not id or id<1 or id~=math.floor(id) then
-            passResult.Text="GAMEPASS: Enter a valid numeric gamepass ID"
+            passNote.Text="GAMEPASS: Enter a valid numeric ID"
             return
         end
-        local query=tostring(cmdBox.Text or ""):gsub("^@","")
-            :gsub("^%s+",""):gsub("%s+$",""):lower()
         local target
-        for _,other in ipairs(Players:GetPlayers()) do
-            if other.Name:lower()==query or other.DisplayName:lower()==query then
-                if target then
-                    passResult.Text="GAMEPASS: Ambiguous name; use exact username"
-                    return
-                end
-                target=other
-            end
+        for _,who in ipairs(Players:GetPlayers()) do
+            if who.Name:lower()==query then target=who;break end
         end
         if not target then
-            passResult.Text="GAMEPASS: Enter an exact online player name"
+            passNote.Text="GAMEPASS: Exact player username not found online"
             return
         end
-        passResult.Text="GAMEPASS: Checking "..target.Name.."..."
+        passNote.Text="GAMEPASS: Checking @"..target.Name.."..."
         task.spawn(function()
-            local success,owns=pcall(function()
+            local ok,owns=pcall(function()
                 return game:GetService("MarketplaceService"):UserOwnsGamePassAsync(target.UserId,id)
             end)
-            if not alive or not passResult.Parent then return end
-            if success then
-                passResult.Text="GAMEPASS: @"..target.Name
+            if not alive or not passNote.Parent then return end
+            if ok then
+                passNote.Text="GAMEPASS: @"..target.Name
                     ..(owns and " OWNS " or " DOES NOT OWN ")..tostring(id)
             else
-                passResult.Text="GAMEPASS: Could not verify this pass / Roblox API error"
+                passNote.Text="GAMEPASS: Roblox ownership check failed"
             end
         end)
     end)
-    note(pages.Extras,
-        "Gamepass ownership alone does not reveal hidden commands or give you permission to use them.")
+    note(pages.Extras,"Ownership check only; does not grant any in-game commands.")
 
-    local function sendChat(message)
-]==],"gamepass inspector UI")
+]==],"remove chat command sequence, preserve gamepass checker")
+
+    replaceUnique(
+        '        ["CHAT COMMAND SEQUENCE / PLAYER"]="Optional chat commands.",',
+        '        ["GAMEPASS CHECKER / PLAYER"]="Check a player gamepass ownership.",',
+        "replace chat sequence hint")
+
+    replaceUnique([==[
+        step("Chat commands",function()
+            if __VDX_ROOT.V3Defense.stopChatCommands then __VDX_ROOT.V3Defense.stopChatCommands() end
+        end)
+]==],"", "remove chat sequence cleanup")
 
     return source
 end
