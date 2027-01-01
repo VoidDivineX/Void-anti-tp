@@ -594,6 +594,16 @@ end]==],"V3 anti-grab scan torso and head welds, filter outgoing carries")
 
     replaceUnique([==[    if held and now-__VDX_ROOT.lastGrabAction>=0.10 then]==],[==[    if held and now-__VDX_ROOT.lastGrabAction>=0.08 then]==],"V3 AntiGrab faster repeated carry-release checks")
 
+
+    replaceUnique([==[    local body={root,char:FindFirstChild("Torso"),
+        char:FindFirstChild("UpperTorso"),char:FindFirstChild("Head")}
+    local visited={}]==],[==[    -- Build a dense array: R15 has no Torso, and ipairs stops at nil.
+    local body={root}
+    for _,name in ipairs({"Torso","UpperTorso","Head"}) do
+        local part=char:FindFirstChild(name)
+        if part then body[#body+1]=part end
+    end
+    local visited={}]==],"V3 AntiGrab dense R6 and R15 body part scan")
     return source
 end
 ]====]
