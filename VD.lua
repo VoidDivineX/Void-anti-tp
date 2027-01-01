@@ -1,4 +1,4 @@
--- VDX PRIME 2027 MAIN / immediate AntiGrab return + Home server country
+-- VDX PRIME 2027 MAIN / V3 AntiGrab + classroom AntiFarm
 -- Canonical entrypoint remains VD.lua. Loads the previous full encoded release
 -- at an immutable commit, applies only verified source patches in memory.
 local pinned="https://raw.githubusercontent.com/VoidDivineX/Void-anti-tp/53cb7b27b870f12d3f1b10a942a46138449306f5/VD.lua"
@@ -1021,6 +1021,102 @@ note(pages.Protection,"Anti Trip only restores your character; it does not trigg
         end
         -- Release locally only when an incoming hold is confirmed.]==],"AntiGrab accurate release request counter for confirmed grabs")
 
+
+    replaceUnique([==[-- Insta-style counter target: Y -100000, never a classroom coordinate.
+-- The server still decides whether the target is moved.
+__VDX_ROOT.FARM_COUNTER_OFFSET=Vector3.new(0,-100000,0)]==],[==[-- V1-style classroom counter offset, no deep void coordinates.
+-- The game server ultimately determines which character is moved.
+__VDX_ROOT.FARM_COUNTER_OFFSET=
+    __VDX_ROOT.FARM_COUNTER_EVENT_POSITION-__VDX_ROOT.FARM_CLASSROOM_POSITION]==],"Restore V1 Anti Farm classroom counter offset")
+
+    replaceUnique([==[                    -- Explicit coordinate lock: no arbitrary or stale offsets.
+                    local off=__VDX_ROOT.FARM_COUNTER_OFFSET
+                    local safeOffset=off.X==0 and off.Y==-100000 and off.Z==0]==],[==[                    -- Only allow the bounded original classroom offset.
+                    local off=__VDX_ROOT.FARM_COUNTER_OFFSET
+                    local expected=__VDX_ROOT.FARM_COUNTER_EVENT_POSITION
+                        -__VDX_ROOT.FARM_CLASSROOM_POSITION
+                    local safeOffset=math.abs(off.X-expected.X)<0.01
+                        and math.abs(off.Y-expected.Y)<0.01
+                        and math.abs(off.Z-expected.Z)<0.01
+                        and math.abs(off.X)<=10 and math.abs(off.Y)<=10
+                        and math.abs(off.Z)<=10]==],"Validate original classroom offset without void")
+
+    replaceUnique([==[        .." / INSTA VOID -100000"
+    __VDX_ROOT.V3Defense.FarmTelemetry.render(true)]==],[==[        .." / CLASSROOM"
+    __VDX_ROOT.V3Defense.FarmTelemetry.render(true)]==],"Show classroom Anti Farm queue status")
+
+    replaceUnique([==[                        "INSTA VOID SKIPPED / "..tostring(reason)]==],[==[                        "CLASSROOM COUNTER SKIPPED / "..tostring(reason)]==],"Show classroom skipped counter status")
+
+    replaceUnique([==[                        tele.lastAction="INSTA VOID REQUEST @"..victim.Name]==],[==[                        tele.lastAction="CLASSROOM COUNTER REQUEST @"..victim.Name]==],"Show classroom counter request status")
+
+    replaceUnique([==[    "HIT TRACKER: OFF | guarded Insta void counter (Y -100000)")]==],[==[    "HIT TRACKER: OFF | guarded classroom counter")]==],"Update classroom hit tracker label")
+
+    replaceUnique([==[                    -- Insta-style carry/event handoff, targeted at the attacker.
+                    -- Do not move our own avatar; monitor and abort if relocated.]==],[==[                    -- V1 classroom handoff for the verified attacker.
+                    -- Abort and return if the game moves our own avatar.]==],"Keep self-teleport safeguards for classroom counter")
+
+    replaceRegion("local function isHeld(char, hum, root)","-- An incoming event can be an echo of our own outgoing Freeze's CarryRequest.",[==[-- VoidHub V3 incoming-only Anti Grab detection adapted to VDX.
+-- Uses explicit carrier ID, victim attributes and linked-character evidence.
+-- Never interrupt the user's own Freeze or outgoing carry.
+local function isHeld(char,hum,root)
+    if not char or not hum or not root or hum.Health<=0 then return false end
+    local now=os.clock()
+    local objects={player,char,hum}
+    -- Highest-confidence evidence: server tags a different player as carrier.
+    for _,obj in ipairs(objects) do
+        for _,key in ipairs({"GrabbedByUserId","CarriedByUserId",
+            "HeldByUserId","CarrierUserId","GrabbedBy"}) do
+            local id=tonumber(obj:GetAttribute(key))
+            if id and id>0 and id~=player.UserId then return true end
+        end
+    end
+    -- V3 incoming-only guard: carrying somebody else is not being grabbed.
+    if __VDX_ROOT.outgoingCarry(char,hum) then return false end
+    for _,obj in ipairs(objects) do
+        for _,key in ipairs({"Grabbed","IsGrabbed","BeingCarried","Held"}) do
+            if obj:GetAttribute(key)==true then return true end
+        end
+    end
+    if __VDX_ROOT.ragdollTrip then return false end
+    local state=hum:GetState()
+    local restrained=hum.PlatformStand or root.Anchored
+        or (hum.Sit and not hum.SeatPart)
+        or state==Enum.HumanoidStateType.Physics
+        or state==Enum.HumanoidStateType.PlatformStanding
+        or state==Enum.HumanoidStateType.Ragdoll
+        or (hum.WalkSpeed<1 and hum.SeatPart==nil)
+    local signal=__VDX_ROOT.allConnections.grabReliability.signals
+    local source=signal.source
+    local incoming=source=="CarryStarted" or source=="Grabbed"
+        or source=="BeingCarried" or source=="GrabbedGui"
+        or source=="GrabRequestGui" or source=="SendRequestGui"
+        or source=="Player.Grabbed" or source=="Player.IsGrabbed"
+        or source=="Player.Held" or source=="Player.BeingCarried"
+    if incoming and now-signal.at<=1.5 and restrained then return true end
+    -- V3 physical carrier detection: root, R6 Torso, R15 UpperTorso, Head.
+    if restrained or now-(__VDX_ROOT.v3GrabScanAt or -math.huge)>=0.06 then
+        __VDX_ROOT.v3GrabScanAt=now
+        if __VDX_ROOT.attachedToAnotherPlayer(char,root) then return true end
+    end
+    -- Silent double-lock fallback for custom carries that replicate no flags.
+    local hardLock=(root.Anchored and (hum.PlatformStand or hum.WalkSpeed<1))
+        or (hum.PlatformStand and hum.WalkSpeed<1)
+        or (hum.Sit and not hum.SeatPart and hum.WalkSpeed<1)
+    if hardLock then
+        if __VDX_ROOT.v3GrabLockChar~=char then
+            __VDX_ROOT.v3GrabLockChar=char
+            __VDX_ROOT.v3GrabLockAt=now
+        elseif now-(__VDX_ROOT.v3GrabLockAt or now)>=0.016 then
+            return true
+        end
+    else
+        __VDX_ROOT.v3GrabLockChar=nil
+        __VDX_ROOT.v3GrabLockAt=nil
+    end
+    return false
+end
+
+]==],"Replace VDX Anti Grab detector with V3 incoming-only implementation")
     return source
 end
 ]====]
