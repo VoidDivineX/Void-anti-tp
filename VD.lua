@@ -1,4 +1,4 @@
--- VDX PRIME 2027 MAIN / Anti Grab self-safe + Anti Farm fast Insta Void -100000
+-- VDX PRIME 2027 MAIN / Anti Farm multi-hit + Insta Void -100000
 -- Canonical entrypoint remains VD.lua. Loads the previous full encoded release
 -- at an immutable commit, applies only verified source patches in memory.
 local pinned="https://raw.githubusercontent.com/VoidDivineX/Void-anti-tp/53cb7b27b870f12d3f1b10a942a46138449306f5/VD.lua"
@@ -256,6 +256,54 @@ __VDX_ROOT.FARM_COUNTER_OFFSET=Vector3.new(0,-100000,0)
 ]==],[==[
     "HIT TRACKER: OFF | guarded Insta void counter (Y -100000)")
 ]==],"Anti Farm protected hit description")
+
+
+    replaceUnique([==[            local item=table.remove(__VDX_ROOT.farmCounterQueue,1)
+            local victim=item.target]==],[==[            local item=table.remove(__VDX_ROOT.farmCounterQueue,1)
+            -- Queue may be cleared while this worker is waiting.
+            if not item then break end
+            local victim=item.target]==],"Multi-hit worker handles cleared queue")
+
+    replaceUnique([==[                and os.clock()-item.queuedAt<=3.25 then]==],[==[                -- Preserve each verified hit in a bounded multi-hit queue.
+                and os.clock()-item.queuedAt<=12.0 then]==],"Multi-hit queue keeps verified events")
+
+    replaceUnique([==[                    and proofStillValid and (not liveTag or liveTag==victim)
+                    and not __VDX_ROOT.farmProtectedThreatNearby(os.clock(),myRoot)]==],[==[                    -- Preserve the proof captured at each HP loss: a later
+                    -- attacker may replace the current damage tag.
+                    and proofStillValid
+                    and not __VDX_ROOT.farmProtectedThreatNearby(os.clock(),myRoot)]==],"Multi-hit retain per-hit attacker proof")
+
+    replaceUnique([==[                        or (function()
+                            local observed=__VDX_ROOT.farmTaggedAttacker(myChar,myHum)
+                            return observed~=nil and observed~=victim
+                        end)()
+                        or __VDX_ROOT.farmProtectedThreatNearby(os.clock(),myRoot)]==],[==[                        or __VDX_ROOT.farmProtectedThreatNearby(os.clock(),myRoot)]==],"Multi-hit do not veto old target by recent newer tag")
+
+    replaceUnique([==[    if protectedNearby or (tag and __VDX_ROOT.farmProtected(tag)) then
+        __VDX_ROOT.farmCancelCounters()
+        __VDX_ROOT.v3Rescue.lastAttacker=nil]==],[==[    if protectedNearby or (tag and __VDX_ROOT.farmProtected(tag)) then
+        -- Skip this uncertain hit without erasing previously verified hits.
+        __VDX_ROOT.v3Rescue.lastAttacker=nil]==],"Multi-hit protected hit does not cancel older queue")
+
+    replaceUnique([==[            if __VDX_ROOT.farmProtectedThreatNearby(os.clock(),r)
+                or (lateTag and __VDX_ROOT.farmProtected(lateTag)) then
+                __VDX_ROOT.farmCancelCounters()
+                telemetry.lastAction="PROTECTED ATTACK POSSIBLE / no counter"]==],[==[            if __VDX_ROOT.farmProtectedThreatNearby(os.clock(),r)
+                or (lateTag and __VDX_ROOT.farmProtected(lateTag)) then
+                -- Leave older confirmed targets in the worker queue.
+                telemetry.lastAction="PROTECTED ATTACK POSSIBLE / no counter"]==],"Multi-hit late protected hit does not cancel older queue")
+
+    replaceUnique([==[function __VDX_ROOT.farmCounterAttacker(target,damageAt,proof)
+    -- Do not run if an earlier attempt exposed self-teleport danger.
+    if not __VDX_ROOT.FARM_COUNTER_SELF_SAFE then return end]==],[==[function __VDX_ROOT.farmCounterAttacker(target,damageAt,proof)
+    -- If a prior counter sent our own avatar to void, fail closed.
+    -- Rejoining is safer than repeating a server-induced self-teleport.
+    if not __VDX_ROOT.FARM_COUNTER_SELF_SAFE then
+        __VDX_ROOT.V3Defense.FarmTelemetry.lastAction=
+            "COUNTER SAFETY LOCK / self-teleport detected; rejoin to reset"
+        __VDX_ROOT.V3Defense.FarmTelemetry.render(true)
+        return
+    end]==],"Multi-hit report emergency self-teleport safety lock")
 
     return source
 end
