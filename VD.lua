@@ -1,4 +1,4 @@
--- VDX PRIME 2027 MAIN / Anti Grab incoming detection + 2 HP Anti Farm
+-- VDX PRIME 2027 MAIN / V3 Anti Grab physical detection + 2 HP Anti Farm
 -- Canonical entrypoint remains VD.lua. Loads the previous full encoded release
 -- at an immutable commit, applies only verified source patches in memory.
 local pinned="https://raw.githubusercontent.com/VoidDivineX/Void-anti-tp/53cb7b27b870f12d3f1b10a942a46138449306f5/VD.lua"
@@ -472,6 +472,127 @@ __VDX_ROOT.v3Rescue.farmHitTimes={}]==],"Anti Farm initialize 2 HP hit accumulat
     replaceUnique([==[    return isHeld(char,hum,root)
         or now-__VDX_ROOT.allConnections.grabReliability.signals.at<=0.16]==],[==[    -- A UI request alone is not a movement lock.
     return isHeld(char,hum,root)]==],"Anti Grab movement lock does not persist after successful own recovery")
+
+
+    replaceUnique([==[function __VDX_ROOT.attachedToAnotherPlayer(char, root)
+    -- This is checked only when the humanoid is restrained. A ragdoll alone
+    -- is not proof that someone grabbed you.
+    local ok, connected = pcall(function() return root:GetConnectedParts(true) end)
+    if not ok then return false end
+    for _, part in ipairs(connected) do
+        if not part:IsDescendantOf(char) then
+            local otherCharacter = part:FindFirstAncestorOfClass("Model")
+            local other = otherCharacter and Players:GetPlayerFromCharacter(otherCharacter)
+            if other and other ~= player then return true end
+        end
+    end
+    return false
+end]==],[==[function __VDX_ROOT.attachedToAnotherPlayer(char,root)
+    -- V3-style attachment search: a carry can weld Torso/Head without
+    -- connecting HumanoidRootPart. Never treat our own carry as incoming.
+    local body={root,char:FindFirstChild("Torso"),
+        char:FindFirstChild("UpperTorso"),char:FindFirstChild("Head")}
+    local visited={}
+    for _,origin in ipairs(body) do
+        if origin and origin:IsA("BasePart") and not visited[origin] then
+            visited[origin]=true
+            local ok,parts=pcall(function() return origin:GetConnectedParts(true) end)
+            if ok and type(parts)=="table" then
+                for _,part in ipairs(parts) do
+                    if part:IsA("BasePart") and not part:IsDescendantOf(char) then
+                        local model=part:FindFirstAncestorOfClass("Model")
+                        local other=model and Players:GetPlayerFromCharacter(model)
+                        if other and other~=player then
+                            local oh=model:FindFirstChildOfClass("Humanoid")
+                            local otherHeld=oh and (oh.PlatformStand
+                                or (oh.Sit and not oh.SeatPart)
+                                or oh:GetState()==Enum.HumanoidStateType.Physics)
+                            if not otherHeld then return true end
+                        end
+                    end
+                end
+            end
+        end
+    end
+    return false
+end]==],"V3 anti-grab scan torso and head welds, filter outgoing carries")
+
+    replaceUnique([==[    local now=os.clock()
+    local signal=__VDX_ROOT.allConnections.grabReliability.signals
+    local recent=now-signal.at<=0.85
+    local source=signal.source
+    -- The game uses both carry events and incoming request UI events.
+    -- Request GUI alone is not proof: require an actual movement lock.
+    local fromIncoming=source=="CarryStarted" or source=="Grabbed"
+        or source=="BeingCarried" or source=="SendRequestGui"
+        or source=="GrabRequestGui" or source=="GrabbedGui"
+    local attached=__VDX_ROOT.attachedToAnotherPlayer(char,root)
+    local physicalLock=locked or hum:GetState()==Enum.HumanoidStateType.Physics
+        or hum:GetState()==Enum.HumanoidStateType.PlatformStanding
+    if not __VDX_ROOT.ragdollTrip and not hum.SeatPart
+        and (attached or (recent and fromIncoming and physicalLock)) then
+        return true
+    end
+    return false]==],[==[    local now=os.clock()
+    local signal=__VDX_ROOT.allConnections.grabReliability.signals
+    local recent=now-signal.at<=1.65
+    local source=signal.source
+    local incoming=source=="CarryStarted" or source=="Grabbed"
+        or source=="BeingCarried" or source=="SendRequestGui"
+        or source=="GrabRequestGui" or source=="GrabbedGui"
+        or source=="Player.Grabbed" or source=="Player.IsGrabbed"
+        or source=="Player.BeingCarried" or source=="Player.Held"
+    local state=hum:GetState()
+    local restrained=locked or state==Enum.HumanoidStateType.Physics
+        or state==Enum.HumanoidStateType.PlatformStanding
+        or state==Enum.HumanoidStateType.Ragdoll
+    local attached=__VDX_ROOT.attachedToAnotherPlayer(char,root)
+    -- Both paths require an incoming carry signal or confirmed connection.
+    -- Punch animations alone can produce temporary Physics states.
+    if not __VDX_ROOT.ragdollTrip and not hum.SeatPart then
+        if attached and restrained then return true end
+        if incoming and recent and restrained then return true end
+    end
+    return false]==],"V3 reliable incoming grab signals and R6 physical lock detection")
+
+    replaceUnique([==[            local char,hum=__VDX_ROOT.characterParts()
+            if not char or __VDX_ROOT.outgoingCarry(char,hum) then return end
+            -- The event was delivered to this client; never assume the]==],[==[            local char,hum=__VDX_ROOT.characterParts()
+            if not char or __VDX_ROOT.outgoingCarry(char,hum) then return end
+            -- V3-style early rejection: requests can arrive before the
+            -- server applies PlatformStand. Do not wait for a Heartbeat lock.
+            if inst.Name=="SendRequestGui" or inst.Name=="GrabRequestGui" then
+                fire("DeclineRequest")
+            end
+            -- The event was delivered to this client; never assume the]==],"V3 anti-grab proactive decline on incoming carry request")
+
+    replaceUnique([==[        __VDX_ROOT.featureLink("AntiGrabCharacter",
+            root:GetPropertyChangedSignal("Anchored"),__VDX_ROOT.checkAntiGrabImmediate)
+        __VDX_ROOT.featureLink("AntiGrabCharacter",char.AttributeChanged,function(name)]==],[==[        __VDX_ROOT.featureLink("AntiGrabCharacter",
+            root:GetPropertyChangedSignal("Anchored"),__VDX_ROOT.checkAntiGrabImmediate)
+        __VDX_ROOT.featureLink("AntiGrabCharacter",hum.StateChanged,function()
+            __VDX_ROOT.checkAntiGrabImmediate()
+        end)
+        __VDX_ROOT.featureLink("AntiGrabCharacter",char.DescendantAdded,function(child)
+            if child:IsA("WeldConstraint") or child:IsA("Weld")
+                or child:IsA("Motor6D") then
+                __VDX_ROOT.checkAntiGrabImmediate()
+            end
+        end)
+        __VDX_ROOT.featureLink("AntiGrabCharacter",char.AttributeChanged,function(name)]==],"V3 AntiGrab immediate humanoid state and attachment observers")
+
+    replaceUnique([==[    if now-__VDX_ROOT.antiGrabImmediateLast<0.012 then]==],[==[    if now-__VDX_ROOT.antiGrabImmediateLast<0.005 then]==],"V3 AntiGrab make direct tests responsive without artificial 12ms lock")
+
+    replaceUnique([==[    if held and (not __VDX_ROOT.grabReturnState.home or __VDX_ROOT.grabReturnState.homeChar~=char
+        or now>=__VDX_ROOT.grabReturnUntil) then
+        -- This is the ONLY time we choose the pre-grab destination.]==],[==[    if held and (not __VDX_ROOT.grabReturnState.home or __VDX_ROOT.grabReturnState.homeChar~=char
+        or now>=__VDX_ROOT.grabReturnUntil) then
+        -- First confirmed hold: restore walking state immediately, without
+        -- requiring a server teleport or waiting for return corrections.
+        recover(char,hum,root)
+        -- This is the ONLY time we choose the pre-grab destination.]==],"V3 AntiGrab recover immediately at first confirmed restraint")
+
+    replaceUnique([==[    if held and now-__VDX_ROOT.lastGrabAction>=0.10 then]==],[==[    if held and now-__VDX_ROOT.lastGrabAction>=0.08 then]==],"V3 AntiGrab faster repeated carry-release checks")
 
     return source
 end
