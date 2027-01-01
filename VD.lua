@@ -1279,6 +1279,48 @@ __VDX_ROOT.FARM_MIN_HIT_DAMAGE=2]==],"Anti Farm remember positively confirmed hi
         __VDX_ROOT.farmVerifiedCombo.at=-math.huge
         __VDX_ROOT.farmReturn.char=nil]==],"Anti Farm reset combo proof on respawn")
 
+
+    replaceUnique([==[    -- Anti Grab must work without enabling the separate Anti Ragdoll toggle.
+    if enabled.AntiRagdoll and __VDX_ROOT.ragdollTrip then return false end
+    -- V2 used PlatformStandChanged as its immediate trip/grab trigger.
+    -- Keep the outgoing-carry guard above to protect our own Freeze.
+    if enabled.AntiGrab and hum.PlatformStand and not hum.SeatPart then
+        return true
+    end
+    local state=hum:GetState()]==],[==[    -- Keep V3 incoming-grab attribution separate from a generic punch.
+    -- The dedicated character listener below handles instant GetUp even if
+    -- Anti Ragdoll is OFF, without mislabeling a punch as a verified grab.
+    if enabled.AntiRagdoll and __VDX_ROOT.ragdollTrip then return false end
+    local state=hum:GetState()]==],"Anti Grab avoid treating punch as verified grab")
+
+    replaceUnique([==[        __VDX_ROOT.featureLink("AntiGrabCharacter",hum.StateChanged,function()
+            __VDX_ROOT.checkAntiGrabImmediate()
+        end)]==],[==[        -- Independent V2-style instant recovery on the first replicated
+        -- PlatformStand lock. It needs no Anti Ragdoll toggle and never
+        -- sends the classroom teleport.
+        local function instantGetUp()
+            if not alive or not enabled.AntiGrab or player.Character~=char
+                or hum.Health<=0 or __VDX_ROOT.outgoingCarry(char,hum)
+                or __VDX_ROOT.farmCounterBusy or __VDX_ROOT.ragdollTrip then return end
+            local controller=__VDX_ROOT.V3Defense.ActionReturn
+            if controller and controller.isLocked() then return end
+            local state=hum:GetState()
+            local restrained=hum.PlatformStand
+                or (hum.WalkSpeed<1 and (state==Enum.HumanoidStateType.Physics
+                    or state==Enum.HumanoidStateType.PlatformStanding))
+            if restrained and not hum.SeatPart then
+                recover(char,hum,root)
+                __VDX_ROOT.allConnections.grabReliability.status(
+                    "INSTANT GET-UP / Anti Ragdoll not required")
+            end
+        end
+        __VDX_ROOT.featureLink("AntiGrabCharacter",hum.StateChanged,function()
+            instantGetUp()
+            __VDX_ROOT.checkAntiGrabImmediate()
+        end)
+        __VDX_ROOT.featureLink("AntiGrabCharacter",
+            hum:GetPropertyChangedSignal("PlatformStand"),instantGetUp)]==],"Anti Grab independent immediate GetUp listener")
+
     return source
 end
 ]====]
