@@ -1,1 +1,26 @@
-loadstring(game:HttpGet("https://raw.githubusercontent.com/VoidSlayerXX/Void-anti-tp/refs/heads/main/VoidDivine%20Freeze"))()
+-- VDX encoded distribution (reversible; not encryption)
+local _abc=[=[!"#$%&()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ_`abcdefghijklmnopqrstuvwxyz]=]
+local _map={}
+for _i=1,#_abc do _map[string.byte(_abc,_i)]=_i-1 end
+local _data={
+    [=[2lXJkwVD)*c`LSs.?t1,&4FLvO:CAcT?47S"!NwI#=p7dcwq?SOK5/1@Xmq*oWtqyWp*F>@K)2J,)%CZtegubvo_r"Iz?AZ.re)#i0.eFL!vsU:s,VI7SYRmmZ.DMTX&7n;05av>Vr93_LaP-A?UhI@qkm<O.jwP]=],
+}
+local _char,_floor,_xor=string.char,math.floor,bit32.bxor
+local _out={}
+local _limit=126
+for _index=1,#_data do
+ local _enc=_data[_index]
+ local _part={}
+ for _at=1,#_enc,5 do
+  local _a,_b,_c,_d,_e=string.byte(_enc,_at,_at+4)
+  local _num=((((_map[_a]*85+_map[_b])*85+_map[_c])*85+_map[_d])*85+_map[_e])
+  local _base=(_index-1)*8192+_floor((_at-1)/5)*4
+  for _k=0,3 do
+   if _base+_k<_limit then _part[#_part+1]=_char(_xor(_floor(_num/(256^_k))%256,((_base+_k)*17+29)%256)) end
+  end
+ end
+ _out[#_out+1]=table.concat(_part)
+end
+local _f,_e=(loadstring or load)(table.concat(_out))
+if not _f then error('VDX packed script failed: '..tostring(_e),0) end
+return _f()
