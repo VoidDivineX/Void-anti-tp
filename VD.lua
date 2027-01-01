@@ -1,4 +1,4 @@
--- VDX PRIME 2027 MAIN / V3 Anti Grab physical detection + 2 HP Anti Farm
+-- VDX PRIME 2027 MAIN / faster V3 AntiGrab + Home server country
 -- Canonical entrypoint remains VD.lua. Loads the previous full encoded release
 -- at an immutable commit, applies only verified source patches in memory.
 local pinned="https://raw.githubusercontent.com/VoidDivineX/Void-anti-tp/53cb7b27b870f12d3f1b10a942a46138449306f5/VD.lua"
@@ -629,6 +629,100 @@ end]==],"V3 anti-grab scan torso and head welds, filter outgoing carries")
         end
     end
     return false]==],"V3 AntiGrab silent confirmed double-lock fallback")
+
+    replaceUnique([==[            if now-__VDX_ROOT.lastPulse<(inboundPressure and 0.016
+                or (enabled.AntiGrab or enabled.AutoDecline or enabled.AntiRagdoll)
+                and 0.032 or 0.1) then return end]==],[==[            -- While Anti Grab is on, evaluate every Heartbeat. A 32ms
+            -- throttle can miss a short carry state on a 60Hz client.
+            if now-__VDX_ROOT.lastPulse<(enabled.AntiGrab and 0.010
+                or inboundPressure and 0.016
+                or (enabled.AutoDecline or enabled.AntiRagdoll)
+                and 0.032 or 0.1) then return end]==],"AntiGrab every-heartbeat 10ms tracking")
+
+    replaceUnique([==[    local attached=__VDX_ROOT.attachedToAnotherPlayer(char,root)
+    -- Both paths require an incoming carry signal or confirmed connection.
+    -- Punch animations alone can produce temporary Physics states.
+    if not __VDX_ROOT.ragdollTrip and not hum.SeatPart then
+        if attached and restrained then return true end
+        if incoming and recent and restrained then return true end]==],[==[    -- V3 speed path: check a genuine recent incoming event before scanning
+    -- body welds; GetConnectedParts is relatively expensive on busy clients.
+    if not __VDX_ROOT.ragdollTrip and not hum.SeatPart then
+        if incoming and recent and restrained then return true end
+        if restrained and __VDX_ROOT.attachedToAnotherPlayer(char,root) then
+            return true
+        end]==],"AntiGrab prioritize incoming signal before connected-part scan")
+
+    replaceUnique([==[        local hardLock=root.Anchored and (hum.PlatformStand or hum.WalkSpeed<1)
+        if hardLock then]==],[==[        local hardLock=(root.Anchored and (hum.PlatformStand or hum.WalkSpeed<1))
+            or (hum.PlatformStand and hum.WalkSpeed<1)
+            or (hum.Sit and not hum.SeatPart and hum.WalkSpeed<1)
+        if hardLock then]==],"AntiGrab 16ms persistent hard-restraint fallback")
+
+    replaceUnique([==[            elseif now-(__VDX_ROOT.grabHardLockAt or now)>=0.05 then]==],[==[            elseif now-(__VDX_ROOT.grabHardLockAt or now)>=0.016 then]==],"AntiGrab one-frame persistent-lock confirmation")
+
+    replaceUnique([==[    if held and now-__VDX_ROOT.lastGrabAction>=0.08 then]==],[==[    if held and now-__VDX_ROOT.lastGrabAction>=0.045 then]==],"AntiGrab faster bounded Decline and StopCarry retries")
+
+    replaceUnique([==[__VDX_ROOT.section(pages.Dashboard,"SESSION ACTIONS")]==],[==[-- Genuine Roblox server datacenter metadata is server-only. Never use
+-- LocalizationService/player locale or a client IP lookup as server country.
+__VDX_ROOT.section(pages.Dashboard,"SERVER COUNTRY")
+do
+    local regionMap={
+        IAD="United States",ORD="United States",ATL="United States",
+        LAX="United States",SJC="United States",SEA="United States",
+        DFW="United States",MIA="United States",EWR="United States",
+        PDX="United States",DEN="United States",PHX="United States",
+        YYZ="Canada",YUL="Canada",YVR="Canada",
+        FRA="Germany",HAM="Germany",MUC="Germany",
+        AMS="Netherlands",LHR="United Kingdom",MAN="United Kingdom",
+        CDG="France",ORY="France",BRU="Belgium",MAD="Spain",
+        WAW="Poland",ZRH="Switzerland",ARN="Sweden",
+        DUB="Ireland",SIN="Singapore",NRT="Japan",HND="Japan",
+        KIX="Japan",HKG="Hong Kong",SYD="Australia",MEL="Australia",
+        GRU="Brazil",GIG="Brazil",BOM="India",MAA="India",
+        JNB="South Africa",CPT="South Africa",ICN="South Korea",
+    }
+    local country=note(pages.Dashboard,
+        "SERVER COUNTRY: Unavailable (server has not published its region)")
+    country.Name="VDXServerCountry"
+    local function publishedRegion()
+        for _,host in ipairs({ReplicatedStorage,workspace}) do
+            local value=host:GetAttribute("ServerRegion")
+                or host:GetAttribute("VDXServerRegion")
+            if type(value)=="string" and value~="" then return value end
+            for _,name in ipairs({"ServerRegion","VDXServerRegion"}) do
+                local object=host:FindFirstChild(name)
+                if object and object:IsA("StringValue")
+                    and object.Value~="" then return object.Value end
+            end
+        end
+        return nil
+    end
+    local function refreshCountry()
+        if not alive or not country.Parent then return end
+        local region=publishedRegion()
+        if not region then
+            country.Text="  SERVER COUNTRY: Unavailable - not exposed by this server"
+            return
+        end
+        region=region:upper():gsub("^%s+",""):gsub("%s+$","")
+        if not region:match("^[A-Z][A-Z][A-Z]$") then
+            country.Text="  SERVER COUNTRY: Unavailable - invalid region data"
+            return
+        end
+        local label=regionMap[region]
+        country.Text=label and ("  SERVER COUNTRY: "..label.."  |  REGION: "..region)
+            or ("  SERVER REGION: "..region.."  |  COUNTRY: Not mapped")
+    end
+    refreshCountry()
+    task.spawn(function()
+        while alive and country.Parent do
+            task.wait(4)
+            refreshCountry()
+        end
+    end)
+end
+__VDX_ROOT.section(pages.Dashboard,"SESSION ACTIONS")]==],"VDX Home server country from server-published region")
+
     return source
 end
 ]====]
