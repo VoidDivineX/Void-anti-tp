@@ -1,4 +1,4 @@
--- VDX PRIME 2027 MAIN / Head UI whitelist + 2 HP Anti Farm detection
+-- VDX PRIME 2027 MAIN / Anti Grab incoming detection + 2 HP Anti Farm
 -- Canonical entrypoint remains VD.lua. Loads the previous full encoded release
 -- at an immutable commit, applies only verified source patches in memory.
 local pinned="https://raw.githubusercontent.com/VoidDivineX/Void-anti-tp/53cb7b27b870f12d3f1b10a942a46138449306f5/VD.lua"
@@ -419,6 +419,59 @@ __VDX_ROOT.v3Rescue.farmHitTimes={}]==],"Anti Farm initialize 2 HP hit accumulat
     replaceUnique([==[            if __VDX_ROOT.farmProtectedThreatNearby(os.clock(),r)
                 or (lateTag and __VDX_ROOT.farmProtected(lateTag)) then]==],[==[            if (not lateTag and __VDX_ROOT.farmProtectedThreatNearby(os.clock(),r))
                 or (lateTag and __VDX_ROOT.farmProtected(lateTag)) then]==],"Multi-hit late known tag bypasses protected bystander veto")
+
+
+    replaceUnique([==[    local now=os.clock()
+    local signal=__VDX_ROOT.allConnections.grabReliability.signals
+    local eventRecent=now-signal.at<=1.75
+    local isCarryEvent=signal.source=="CarryStarted"
+        or signal.source=="Grabbed" or signal.source=="BeingCarried"
+    local attached=__VDX_ROOT.attachedToAnotherPlayer(char,root)
+    -- An ordinary punch can briefly anchor or PlatformStand our avatar.
+    -- Never infer a foreign grab from the lock alone.
+    if locked and not __VDX_ROOT.ragdollTrip and not hum.SeatPart
+        and ((eventRecent and isCarryEvent) or attached) then
+        return true
+    end
+    return (hum.PlatformStand or (hum.Sit and not hum.SeatPart))
+        and attached]==],[==[    local now=os.clock()
+    local signal=__VDX_ROOT.allConnections.grabReliability.signals
+    local recent=now-signal.at<=0.85
+    local source=signal.source
+    -- The game uses both carry events and incoming request UI events.
+    -- Request GUI alone is not proof: require an actual movement lock.
+    local fromIncoming=source=="CarryStarted" or source=="Grabbed"
+        or source=="BeingCarried" or source=="SendRequestGui"
+        or source=="GrabRequestGui" or source=="GrabbedGui"
+    local attached=__VDX_ROOT.attachedToAnotherPlayer(char,root)
+    local physicalLock=locked or hum:GetState()==Enum.HumanoidStateType.Physics
+        or hum:GetState()==Enum.HumanoidStateType.PlatformStanding
+    if not __VDX_ROOT.ragdollTrip and not hum.SeatPart
+        and (attached or (recent and fromIncoming and physicalLock)) then
+        return true
+    end
+    return false]==],"Anti Grab recognize incoming request GUI grab plus movement lock")
+
+    replaceUnique([==[        elseif now>=__VDX_ROOT.grabCorrectionAfter
+            and __VDX_ROOT.grabCorrections<4 and now-__VDX_ROOT.lastCorrection>=0.12
+            and inClassroom then]==],[==[        elseif now>=__VDX_ROOT.grabCorrectionAfter
+            and __VDX_ROOT.grabCorrections<8 and now-__VDX_ROOT.lastCorrection>=0.16
+            and (inClassroom or (held and displacement>=16)) then]==],"Anti Grab correct foreign carry displacement outside classroom")
+
+    replaceUnique([==[                or "RETURN REQUEST FAILED ")..__VDX_ROOT.grabCorrections.."/4")]==],[==[                or "RETURN REQUEST FAILED ")..__VDX_ROOT.grabCorrections.."/8")]==],"Anti Grab update repeated return count")
+
+    replaceUnique([==[        if hum.PlatformStand or (hum.Sit and not hum.SeatPart)
+            or root.Anchored then
+            recover(char,hum,root)
+        end
+        if hum.WalkSpeed<1 then]==],[==[        -- Already confirmed a foreign incoming restraint above.
+        -- Local GetUp also covers game-specific carry modes with no anchor.
+        recover(char,hum,root)
+        if hum.WalkSpeed<1 then]==],"Anti Grab restore movement when held regardless of anchored status")
+
+    replaceUnique([==[    return isHeld(char,hum,root)
+        or now-__VDX_ROOT.allConnections.grabReliability.signals.at<=0.16]==],[==[    -- A UI request alone is not a movement lock.
+    return isHeld(char,hum,root)]==],"Anti Grab movement lock does not persist after successful own recovery")
 
     return source
 end
