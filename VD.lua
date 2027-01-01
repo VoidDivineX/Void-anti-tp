@@ -1393,6 +1393,68 @@ __VDX_ROOT.FARM_MIN_HIT_DAMAGE=2]==],"Anti Farm remember positively confirmed hi
             __VDX_ROOT.allConnections.grabReliability.status("GRAB FOUND / no safe pre-grab location")
         else]==],"V2 AntiGrab use safe current location only if no earlier checkpoint exists")
 
+
+    replaceUnique([==[    -- ILOVESCRIPTS V2: PlatformStand is the immediate incoming-carry
+    -- trigger. Anti Ragdoll never needs to be ON for this check.
+    -- Keep this fallback local to Anti Grab so Anti Farm's hit attribution
+    -- is not mistaken for a confirmed attacker.
+    if not held and hum.PlatformStand and not hum.SeatPart
+        and not __VDX_ROOT.outgoingCarry(char,hum)
+        and not __VDX_ROOT.ragdollTrip then]==],[==[    -- Remember the first PlatformStand edge, even if GetUp has already
+    -- cleared it before the deferred tick. This is Anti Grab only.
+    local recentV2Lock=__VDX_ROOT.v2PlatformStandChar==char
+        and now-(__VDX_ROOT.v2PlatformStandAt or -math.huge)<=0.16
+    if not held and (hum.PlatformStand or recentV2Lock) and not hum.SeatPart
+        and not __VDX_ROOT.outgoingCarry(char,hum)
+        and not __VDX_ROOT.ragdollTrip then]==],"V2 AntiGrab remember first PlatformStand after local GetUp")
+
+    replaceUnique([==[        __VDX_ROOT.featureLink("AntiGrabCharacter",hum.StateChanged,function()
+            __VDX_ROOT.checkAntiGrabImmediate(hum.PlatformStand)
+            instantGetUp()
+        end)
+        __VDX_ROOT.featureLink("AntiGrabCharacter",
+            hum:GetPropertyChangedSignal("PlatformStand"),function()
+                if hum.PlatformStand then
+                    __VDX_ROOT.checkAntiGrabImmediate(true)
+                end
+                instantGetUp()
+            end)]==],[==[        local function rememberV2Lock()
+            if hum.PlatformStand and not __VDX_ROOT.outgoingCarry(char,hum) then
+                __VDX_ROOT.v2PlatformStandChar=char
+                __VDX_ROOT.v2PlatformStandAt=os.clock()
+            end
+        end
+        __VDX_ROOT.featureLink("AntiGrabCharacter",hum.StateChanged,function()
+            rememberV2Lock()
+            __VDX_ROOT.checkAntiGrabImmediate(hum.PlatformStand)
+            instantGetUp()
+        end)
+        __VDX_ROOT.featureLink("AntiGrabCharacter",
+            hum:GetPropertyChangedSignal("PlatformStand"),function()
+                if hum.PlatformStand then
+                    rememberV2Lock()
+                    __VDX_ROOT.checkAntiGrabImmediate(true)
+                end
+                instantGetUp()
+            end)]==],"V2 AntiGrab capture state before immediate getup")
+
+    replaceUnique([==[    if enabled.Freeze and not __VDX_ROOT.grabReturnState.home
+        and now-(__VDX_ROOT.freezeRecentOutboundAt or -math.huge)<=0.14
+        and not isHeld(char,hum,root) then]==],[==[    if enabled.Freeze and not __VDX_ROOT.grabReturnState.home
+        and now-(__VDX_ROOT.freezeRecentOutboundAt or -math.huge)<=0.14
+        and not hum.PlatformStand and not root.Anchored
+        and not (__VDX_ROOT.v2PlatformStandChar==char
+            and now-(__VDX_ROOT.v2PlatformStandAt or -math.huge)<=0.16)
+        and not isHeld(char,hum,root) then]==],"V2 AntiGrab real lock defeats outgoing Freeze-echo suppression")
+
+    replaceUnique([==[    __VDX_ROOT.grabWasActive = false
+    __VDX_ROOT.grabCorrectionAfter = 0
+    __VDX_ROOT.grabReturnState.home, __VDX_ROOT.grabReturnState.homeChar = nil, nil]==],[==[    __VDX_ROOT.grabWasActive = false
+    __VDX_ROOT.grabCorrectionAfter = 0
+    __VDX_ROOT.v2PlatformStandChar=nil
+    __VDX_ROOT.v2PlatformStandAt=-math.huge
+    __VDX_ROOT.grabReturnState.home, __VDX_ROOT.grabReturnState.homeChar = nil, nil]==],"V2 AntiGrab reset remembered lock with grab state")
+
     return source
 end
 ]====]
