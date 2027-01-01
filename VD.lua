@@ -1,4 +1,4 @@
--- VDX PRIME 2027 MAIN / faster V3 AntiGrab + Home server country
+-- VDX PRIME 2027 MAIN / immediate AntiGrab return + Home server country
 -- Canonical entrypoint remains VD.lua. Loads the previous full encoded release
 -- at an immutable commit, applies only verified source patches in memory.
 local pinned="https://raw.githubusercontent.com/VoidDivineX/Void-anti-tp/53cb7b27b870f12d3f1b10a942a46138449306f5/VD.lua"
@@ -722,6 +722,56 @@ do
     end)
 end
 __VDX_ROOT.section(pages.Dashboard,"SESSION ACTIONS")]==],"VDX Home server country from server-published region")
+
+
+    replaceUnique([==[        elseif now>=__VDX_ROOT.grabCorrectionAfter
+            and __VDX_ROOT.grabCorrections<8 and now-__VDX_ROOT.lastCorrection>=0.16
+            and (inClassroom or (held and displacement>=16)) then]==],[==[        elseif now>=__VDX_ROOT.grabCorrectionAfter
+            and __VDX_ROOT.grabCorrections<10
+            and now-__VDX_ROOT.lastCorrection>=0.07
+            -- Once a real incoming hold has been established, don't let
+            -- the carrier drag us 16 studs before the first return.
+            and (inClassroom or (held and displacement>=3.5)) then]==],"AntiGrab return as soon as carried three studs instead of sixteen")
+
+    replaceUnique([==[                or "RETURN REQUEST FAILED ")..__VDX_ROOT.grabCorrections.."/8")]==],[==[                or "RETURN REQUEST FAILED ")..__VDX_ROOT.grabCorrections.."/10")]==],"AntiGrab accurate bounded return counter")
+
+    replaceUnique([==[        elseif checkpoint and now-__VDX_ROOT.lastCheckpoint<=1.0 then
+            origin=checkpoint
+        end]==],[==[        elseif checkpoint and now-__VDX_ROOT.lastCheckpoint<=6.0
+            and checkpoint.Position.Y>workspace.FallenPartsDestroyHeight+80
+            and (root.Position-checkpoint.Position).Magnitude<=150 then
+            -- A delayed client carry may not replicate a grab signal.
+            -- Keep our pre-carry ground spot instead of losing it at 1s.
+            origin=checkpoint
+        end]==],"AntiGrab keep genuine pre-grab checkpoint through several seconds of carry")
+
+    replaceUnique([==[            __VDX_ROOT.allConnections.grabReliability.status("GRAB DETECTED / old position saved")
+        end
+    end
+
+    -- Continue rate-limited escape attempts]==],[==[            __VDX_ROOT.allConnections.grabReliability.status("GRAB DETECTED / old position saved")
+            -- If detection arrives after the carrier moved us, restore on
+            -- this SAME tick. Never wait for another displacement threshold.
+            local carriedDistance=(root.Position-origin.Position).Magnitude
+            if carriedDistance>=3.5 and not savedConfig.isOutboundActionActive() then
+                pcall(function()
+                    char:PivotTo(origin*CFrame.new(0,1.5,0))
+                    root.AssemblyLinearVelocity=Vector3.zero
+                    root.AssemblyAngularVelocity=Vector3.zero
+                end)
+                __VDX_ROOT.lastCorrection=now
+                __VDX_ROOT.grabCorrections=1
+                __VDX_ROOT.allConnections.grabReliability.status("INSTANT RETURN / confirmed grab")
+            end
+        end
+    end
+
+    -- Continue rate-limited escape attempts]==],"AntiGrab first confirmed carry immediately returns displaced avatar")
+
+    replaceUnique([==[            .."  |  triggers "..__VDX_ROOT.allConnections.grabReliability.diagnostics.detected
+            .."  |  requests "..__VDX_ROOT.allConnections.grabReliability.diagnostics.requests]==],[==[            .."  |  signals "..__VDX_ROOT.allConnections.grabReliability.signals.count
+            .."  |  confirmed "..__VDX_ROOT.allConnections.grabReliability.diagnostics.detected
+            .."  |  returns "..__VDX_ROOT.grabCorrections]==],"AntiGrab show incoming event count and return attempts")
 
     return source
 end
