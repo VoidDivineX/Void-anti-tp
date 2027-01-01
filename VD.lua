@@ -604,6 +604,31 @@ end]==],"V3 anti-grab scan torso and head welds, filter outgoing carries")
         if part then body[#body+1]=part end
     end
     local visited={}]==],"V3 AntiGrab dense R6 and R15 body part scan")
+
+    replaceUnique([==[    if not __VDX_ROOT.ragdollTrip and not hum.SeatPart then
+        if attached and restrained then return true end
+        if incoming and recent and restrained then return true end
+    end
+    return false]==],[==[    if not __VDX_ROOT.ragdollTrip and not hum.SeatPart then
+        if attached and restrained then return true end
+        if incoming and recent and restrained then return true end
+        -- Some grab scripts replicate no OnClientEvent and no cross-player
+        -- weld. A sustained double restraint is a conservative fallback.
+        -- Never use the game's classroom teleport to escape.
+        local hardLock=root.Anchored and (hum.PlatformStand or hum.WalkSpeed<1)
+        if hardLock then
+            if __VDX_ROOT.grabHardLockChar~=char then
+                __VDX_ROOT.grabHardLockChar=char
+                __VDX_ROOT.grabHardLockAt=now
+            elseif now-(__VDX_ROOT.grabHardLockAt or now)>=0.05 then
+                return true
+            end
+        else
+            __VDX_ROOT.grabHardLockChar=nil
+            __VDX_ROOT.grabHardLockAt=nil
+        end
+    end
+    return false]==],"V3 AntiGrab silent confirmed double-lock fallback")
     return source
 end
 ]====]
