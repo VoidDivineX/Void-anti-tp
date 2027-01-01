@@ -1,4 +1,4 @@
--- VDX PRIME 2027 MAIN / Anti-Grab classroom TP fix + Gamepass Inspector (chat sequence removed)
+-- VDX PRIME 2027 MAIN / Anti Grab self-safe + Anti Farm fast Insta Void -100000
 -- Canonical entrypoint remains VD.lua. Loads the previous full encoded release
 -- at an immutable commit, applies only verified source patches in memory.
 local pinned="https://raw.githubusercontent.com/VoidDivineX/Void-anti-tp/53cb7b27b870f12d3f1b10a942a46138449306f5/VD.lua"
@@ -168,6 +168,94 @@ local function __VDX_PATCH_MAIN(source)
             if __VDX_ROOT.V3Defense.stopChatCommands then __VDX_ROOT.V3Defense.stopChatCommands() end
         end)
 ]==],"", "remove chat sequence cleanup")
+
+    replaceUnique([==[
+__VDX_ROOT.FARM_COUNTER_OFFSET=
+    __VDX_ROOT.FARM_COUNTER_EVENT_POSITION-__VDX_ROOT.FARM_CLASSROOM_POSITION
+]==],[==[
+-- Insta-style counter target: Y -100000, never a classroom coordinate.
+-- The server still decides whether the target is moved.
+__VDX_ROOT.FARM_COUNTER_OFFSET=Vector3.new(0,-100000,0)
+]==],"Anti Farm void counter target coordinates")
+
+    replaceUnique([==[
+                    local off=__VDX_ROOT.FARM_COUNTER_OFFSET
+                    local safeOffset=off.X==off.X and off.Y==off.Y and off.Z==off.Z
+                        and math.abs(off.X)<=10 and math.abs(off.Y)<=10
+                        and math.abs(off.Z)<=10
+]==],[==[
+                    -- Explicit coordinate lock: no arbitrary or stale offsets.
+                    local off=__VDX_ROOT.FARM_COUNTER_OFFSET
+                    local safeOffset=off.X==0 and off.Y==-100000 and off.Z==0
+]==],"Anti Farm void coordinate validation")
+
+    replaceUnique([==[
+                    if sendOK then
+                        task.wait(0.065)
+                        -- The carry stage itself can teleport the initiator.
+]==],[==[
+                    if sendOK then
+                        -- Match the working Insta carry handoff timing.
+                        task.wait(0.045)
+                        -- The carry stage itself can teleport the initiator.
+]==],"Anti Farm use original Insta handoff delay")
+
+    replaceUnique([==[
+    if proof=="tag" then
+        if currentTag~=target then return end
+    elseif proof=="animation" then
+]==],[==[
+    if proof=="tag" then
+        -- The tag was verified at the HP drop. It can expire during
+        -- queue setup; only reject an actual conflicting tag.
+        if currentTag and currentTag~=target then return end
+    elseif proof=="animation" then
+]==],"Anti Farm accept confirmed tagged attacker after tag expires")
+
+    replaceUnique([==[
+        for _,pause in ipairs({0.03,0.05,0.08,0.12}) do
+]==],[==[
+        for _,pause in ipairs({0.015,0.025,0.04,0.07}) do
+]==],"Anti Farm faster delayed hit evidence retry")
+
+    replaceUnique([==[
+    local interval=enabled.AutoBlock and 0.025 or 0.045
+]==],[==[
+    local interval=enabled.AutoBlock and 0.02 or 0.03
+]==],"Anti Farm faster nearby attacker sampling")
+
+    replaceUnique([==[
+        .." / CLASSROOM"
+    __VDX_ROOT.V3Defense.FarmTelemetry.render(true)
+]==],[==[
+        .." / INSTA VOID -100000"
+    __VDX_ROOT.V3Defense.FarmTelemetry.render(true)
+]==],"Anti Farm Insta void queue telemetry")
+
+    replaceUnique([==[
+                        "CLASSROOM COUNTER SKIPPED / "..tostring(reason)
+]==],[==[
+                        "INSTA VOID SKIPPED / "..tostring(reason)
+]==],"Anti Farm Insta void skip telemetry")
+
+    replaceUnique([==[
+                        tele.lastAction="CLASSROOM COUNTER SENT @"..victim.Name
+]==],[==[
+                        tele.lastAction="INSTA VOID REQUEST @"..victim.Name
+]==],"Anti Farm Insta void request telemetry")
+
+    replaceUnique([==[
+                    -- V1 classroom handoff. Never send a lethal negative offset.
+]==],[==[
+                    -- Insta-style carry/event handoff, targeted at the attacker.
+                    -- Do not move our own avatar; monitor and abort if relocated.
+]==],"Anti Farm reset stage remote terminology")
+
+    replaceUnique([==[
+    "HIT TRACKER: OFF | guarded V1 classroom counter")
+]==],[==[
+    "HIT TRACKER: OFF | guarded Insta void counter (Y -100000)")
+]==],"Anti Farm protected hit description")
 
     return source
 end
