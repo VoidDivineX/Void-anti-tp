@@ -1,4 +1,4 @@
--- VDX PRIME 2027 MAIN / Anti-Grab and Gamepass Inspector (chat sequence removed)
+-- VDX PRIME 2027 MAIN / Anti-Grab classroom TP fix + Gamepass Inspector (chat sequence removed)
 -- Canonical entrypoint remains VD.lua. Loads the previous full encoded release
 -- at an immutable commit, applies only verified source patches in memory.
 local pinned="https://raw.githubusercontent.com/VoidDivineX/Void-anti-tp/53cb7b27b870f12d3f1b10a942a46138449306f5/VD.lua"
@@ -39,16 +39,19 @@ local function __VDX_PATCH_MAIN(source)
         and __VDX_ROOT.attachedToAnotherPlayer(char, root)
 ]==],[==[
     local now=os.clock()
-    local eventRecent=now-__VDX_ROOT.allConnections.grabReliability.signals.at<=1.75
-    local declineRecent=__VDX_ROOT.declineState
-        and now-(__VDX_ROOT.declineState.lastIncoming or -math.huge)<=1.75
-    if locked and (eventRecent or declineRecent) then return true end
-    -- Some games lock the local avatar without replicating CarryStarted.
-    -- A true anchor/PlatformStand is stronger evidence than proximity.
-    if not __VDX_ROOT.ragdollTrip and not hum.SeatPart
-        and (root.Anchored or hum.PlatformStand) then return true end
+    local signal=__VDX_ROOT.allConnections.grabReliability.signals
+    local eventRecent=now-signal.at<=1.75
+    local isCarryEvent=signal.source=="CarryStarted"
+        or signal.source=="Grabbed" or signal.source=="BeingCarried"
+    local attached=__VDX_ROOT.attachedToAnotherPlayer(char,root)
+    -- An ordinary punch can briefly anchor or PlatformStand our avatar.
+    -- Never infer a foreign grab from the lock alone.
+    if locked and not __VDX_ROOT.ragdollTrip and not hum.SeatPart
+        and ((eventRecent and isCarryEvent) or attached) then
+        return true
+    end
     return (hum.PlatformStand or (hum.Sit and not hum.SeatPart))
-        and __VDX_ROOT.attachedToAnotherPlayer(char, root)
+        and attached
 ]==],"eventless Anti-Grab detection")
 
     replaceUnique([==[
@@ -72,6 +75,22 @@ local function __VDX_PATCH_MAIN(source)
         end
         local sent,controller=__VDX_ROOT.requestTFKAntiGrab(now)
 ]==],"Anti-Grab movement recovery")
+
+    -- The vanilla EventTeleportEvent is a CLASSROOM teleport in this game.
+    -- It must never be sent by Anti Grab: a local punch/animation lock could
+    -- otherwise send OUR character to class with Anti Farm switched OFF.
+    replaceUnique([==[
+        local sent,controller=__VDX_ROOT.requestTFKAntiGrab(now)
+]==],[==[
+        -- Keep StopCarry/Decline and local GetUp; do not teleport the owner.
+        local sent,controller=false,false
+]==],"disable Anti Grab classroom escape")
+
+    replaceUnique([==[
+            __VDX_ROOT.allConnections.grabReliability.status("ESCAPE REQUEST PENDING / remote unavailable or cooldown")
+]==],[==[
+            __VDX_ROOT.allConnections.grabReliability.status("LOCAL RECOVERY / classroom teleport disabled")
+]==],"accurate local recovery status")
 
     replaceRegion(
         "    -- VDX chat admin-command sequence. Never infinite chat flooding:",
