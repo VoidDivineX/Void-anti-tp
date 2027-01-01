@@ -95,73 +95,13 @@ local function __VDX_PATCH_MAIN(source)
     replaceRegion(
         "    -- VDX chat admin-command sequence. Never infinite chat flooding:",
         "    -- No background Carry Request Loop. Keep manual Stop Carry.",
-        [==[
-    __VDX_ROOT.section(pages.Extras,"GAMEPASS CHECKER / PLAYER")
-    local passTarget=create("TextBox",{
-        Name="VDXPassTarget",Size=UDim2.new(1,0,0,40),
-        BackgroundColor3=C.card,BorderSizePixel=0,
-        Text="",PlaceholderText="Exact player username",
-        PlaceholderColor3=C.muted,TextColor3=C.text,
-        Font=Enum.Font.Gotham,TextSize=12,ClearTextOnFocus=false,
-    },pages.Extras)
-    corners(passTarget,11)
-    create("UIPadding",{PaddingLeft=UDim.new(0,12)},passTarget)
-    local passId=create("TextBox",{
-        Name="VDXPassId",Size=UDim2.new(1,0,0,40),
-        BackgroundColor3=C.card,BorderSizePixel=0,
-        Text="",PlaceholderText="Gamepass ID (numeric)",
-        PlaceholderColor3=C.muted,TextColor3=C.text,
-        Font=Enum.Font.Gotham,TextSize=12,ClearTextOnFocus=false,
-    },pages.Extras)
-    corners(passId,11)
-    create("UIPadding",{PaddingLeft=UDim.new(0,12)},passId)
-    local passButton=create("TextButton",{
-        Name="VDXCheckGamepass",Size=UDim2.new(1,0,0,41),
-        BackgroundColor3=C.blue,BorderSizePixel=0,
-        Text="CHECK GAMEPASS OWNERSHIP",
-        Font=Enum.Font.GothamBold,TextColor3=C.bg,TextSize=11,
-    },pages.Extras)
-    corners(passButton,11)
-    local passNote=note(pages.Extras,"GAMEPASS: Enter a username and pass ID.")
-    link(__VDX_ROOT.allConnections,passButton.Activated,function()
-        if not alive then return end
-        local query=tostring(passTarget.Text or ""):gsub("^@","")
-            :gsub("^%s+",""):gsub("%s+$",""):lower()
-        local id=tonumber(passId.Text)
-        if not id or id<1 or id~=math.floor(id) then
-            passNote.Text="GAMEPASS: Enter a valid numeric ID"
-            return
-        end
-        local target
-        for _,who in ipairs(Players:GetPlayers()) do
-            if who.Name:lower()==query then target=who;break end
-        end
-        if not target then
-            passNote.Text="GAMEPASS: Exact player username not found online"
-            return
-        end
-        passNote.Text="GAMEPASS: Checking @"..target.Name.."..."
-        task.spawn(function()
-            local ok,owns=pcall(function()
-                return game:GetService("MarketplaceService"):UserOwnsGamePassAsync(target.UserId,id)
-            end)
-            if not alive or not passNote.Parent then return end
-            if ok then
-                passNote.Text="GAMEPASS: @"..target.Name
-                    ..(owns and " OWNS " or " DOES NOT OWN ")..tostring(id)
-            else
-                passNote.Text="GAMEPASS: Roblox ownership check failed"
-            end
-        end)
-    end)
-    note(pages.Extras,"Ownership check only; does not grant any in-game commands.")
-
-]==],"remove chat command sequence, preserve gamepass checker")
+        "",
+        "remove deprecated chat sequence and gamepass UI")
 
     replaceUnique(
         '        ["CHAT COMMAND SEQUENCE / PLAYER"]="Optional chat commands.",',
-        '        ["GAMEPASS CHECKER / PLAYER"]="Check a player gamepass ownership.",',
-        "replace chat sequence hint")
+        "",
+        "remove old chat hint")
 
     replaceUnique([==[
         step("Chat commands",function()
@@ -773,6 +713,233 @@ __VDX_ROOT.section(pages.Dashboard,"SESSION ACTIONS")]==],"VDX Home server count
             .."  |  confirmed "..__VDX_ROOT.allConnections.grabReliability.diagnostics.detected
             .."  |  returns "..__VDX_ROOT.grabCorrections]==],"AntiGrab show incoming event count and return attempts")
 
+
+    replaceUnique([==[    AntiSit = false,
+    AntiFling = false,]==],[==[    AntiSit = false,
+    AntiFling = false,
+    AntiTrip = false,]==],"enable anti trip toggle")
+
+    replaceRegion("-- VDX Anti Fling: self-only velocity stabilization.","-- Export a small API; implementation locals stay scoped to this module.",[==[-- VDX Anti Fling / self-only kinetic stabilization.
+-- Avoids interfering with planned teleports, self-carry, and Anti Grab.
+do
+    local Stabilizer={triggers=0,lastAction=-math.huge,lastNote="OFF",
+        statusLabel=nil,character=nil,lastVelocity=nil,
+        safePivot=nil,safeAt=-math.huge}
+    __VDX_ROOT.V3Defense.AntiFling=Stabilizer
+    local function report(message)
+        if Stabilizer.lastNote==message then return end
+        Stabilizer.lastNote=message
+        local label=Stabilizer.statusLabel
+        if label and label.Parent then
+            label.Text="ANTI FLING: "..message.." | blocked "..Stabilizer.triggers
+        end
+    end
+    function Stabilizer.stop()
+        __VDX_ROOT.stopFeatureConnections("VDXAntiFling")
+        Stabilizer.character=nil
+        Stabilizer.lastVelocity=nil
+        Stabilizer.safePivot=nil
+        Stabilizer.safeAt=-math.huge
+        Stabilizer.lastAction=-math.huge
+        Stabilizer.lastNote=""
+        report("OFF")
+    end
+    function Stabilizer.start()
+        Stabilizer.stop()
+        Stabilizer.triggers=0
+        report("ARMED / fast kinetic guard")
+        __VDX_ROOT.featureLink("VDXAntiFling",RunService.Heartbeat,function()
+            if not alive or not enabled.AntiFling then return end
+            local char,hum,root=__VDX_ROOT.characterParts()
+            if not char or not hum or not root then return end
+            local now=os.clock()
+            if char~=Stabilizer.character then
+                Stabilizer.character=char
+                Stabilizer.lastVelocity=root.AssemblyLinearVelocity
+                Stabilizer.safePivot=nil
+                Stabilizer.safeAt=-math.huge
+                report("ARMED / character ready")
+            end
+            local vel=root.AssemblyLinearVelocity
+            local spin=root.AssemblyAngularVelocity
+            local last=Stabilizer.lastVelocity or vel
+            Stabilizer.lastVelocity=vel
+            local outbound=__VDX_ROOT.ragdollTrip or savedConfig.isOutboundActionActive()
+                or __VDX_ROOT.V3Defense.phase=="sky"
+                or now<__VDX_ROOT.V3Defense.recoveryUntil
+                or __VDX_ROOT.V3Defense.ActionReturn.isActive()
+                or (__VDX_ROOT.V3Defense.Movement
+                    and __VDX_ROOT.V3Defense.Movement.isActive())
+                or (enabled.AntiGrab and (isHeld(char,hum,root)
+                    or now<__VDX_ROOT.grabReturnUntil))
+            if outbound or hum.Sit or hum.SeatPart or hum.PlatformStand
+                or root.Anchored then return end
+            local flat=Vector3.new(vel.X,0,vel.Z).Magnitude
+            local horizontalLimit=enabled.TPWalk and 215 or 155
+            local angular=spin.Magnitude
+            local extreme=flat>horizontalLimit or vel.Y>135
+                or angular>21
+            local sudden=(vel-last).Magnitude>115
+                and vel.Magnitude>95 and angular>9
+            if not extreme and not sudden then
+                if hum.FloorMaterial~=Enum.Material.Air
+                    and flat<95 and angular<7
+                    and root.Position.Y>workspace.FallenPartsDestroyHeight+90 then
+                    Stabilizer.safePivot=char:GetPivot()
+                    Stabilizer.safeAt=now
+                end
+                return
+            end
+            if now-Stabilizer.lastAction<0.035 then return end
+            Stabilizer.lastAction=now
+            local ok=pcall(function()
+                root.AssemblyAngularVelocity=Vector3.zero
+                root.AssemblyLinearVelocity=Vector3.new(
+                    math.clamp(vel.X,-35,35),
+                    math.clamp(vel.Y,-48,48),
+                    math.clamp(vel.Z,-35,35))
+                -- Only severe, clearly anomalous launched displacements
+                -- qualify for a bounded local return. Ordinary jumping
+                -- or TP Walk never triggers a position lock.
+                local home=Stabilizer.safePivot
+                if home and now-Stabilizer.safeAt<=1.6
+                    and (root.Position-home.Position).Magnitude>32
+                    and (angular>45 or flat>290 or vel.Y>220) then
+                    char:PivotTo(home*CFrame.new(0,1.5,0))
+                end
+            end)
+            if ok then
+                Stabilizer.triggers=Stabilizer.triggers+1
+                report(angular>21 and "SPIN STOPPED" or "FLING DAMPED")
+            else
+                report("PHYSICS CORRECTION FAILED")
+            end
+        end)
+    end
+end
+
+-- VDX Anti Trip / self-only event-driven humanoid recovery.
+-- Distinct from the eight-hit Anti Ragdoll/classroom feature.
+do
+    local Trip={count=0,last=-math.huge,statusLabel=nil,character=nil,
+        message="OFF"}
+    __VDX_ROOT.V3Defense.AntiTrip=Trip
+    local function report(message)
+        Trip.message=message
+        if Trip.statusLabel and Trip.statusLabel.Parent then
+            Trip.statusLabel.Text="ANTI TRIP: "..message.." | recovered "..Trip.count
+        end
+    end
+    local function check()
+        if not alive or not enabled.AntiTrip then return end
+        local char,hum,root=__VDX_ROOT.characterParts()
+        if not char or hum.Health<=0 or not root then return end
+        local now=os.clock()
+        if __VDX_ROOT.ragdollTrip or savedConfig.isOutboundActionActive()
+            or __VDX_ROOT.V3Defense.phase=="sky"
+            or __VDX_ROOT.V3Defense.ActionReturn.isActive()
+            or (enabled.AntiGrab and (isHeld(char,hum,root)
+                or now<__VDX_ROOT.grabReturnUntil
+                or now-__VDX_ROOT.allConnections.grabReliability.signals.at<0.65))
+            or __VDX_ROOT.outgoingCarry(char,hum)
+            or hum.SeatPart or hum.Sit
+            or now-Trip.last<0.08 then return end
+        local state=hum:GetState()
+        local fallen=state==Enum.HumanoidStateType.FallingDown
+        local ragdolled=state==Enum.HumanoidStateType.Ragdoll
+            or state==Enum.HumanoidStateType.Physics
+            or state==Enum.HumanoidStateType.PlatformStanding
+            or hum.PlatformStand
+        local tilted=root.CFrame.UpVector.Y<0.55
+        if not ragdolled and not (fallen and tilted) then return end
+        Trip.last=now
+        local ok=pcall(function()
+            hum.PlatformStand=false
+            root.Anchored=false
+            hum:ChangeState(Enum.HumanoidStateType.GettingUp)
+            root.AssemblyAngularVelocity=Vector3.zero
+            local v=root.AssemblyLinearVelocity
+            root.AssemblyLinearVelocity=Vector3.new(
+                math.clamp(v.X,-35,35),
+                math.clamp(v.Y,-18,30),
+                math.clamp(v.Z,-35,35))
+        end)
+        if ok then
+            Trip.count+=1
+            report("GETTING UP")
+        else
+            report("RECOVERY FAILED")
+        end
+    end
+    local function bindCharacter(char)
+        __VDX_ROOT.stopFeatureConnections("VDXAntiTripCharacter")
+        Trip.character=char
+        if not char or not enabled.AntiTrip then return end
+        local hum=char:FindFirstChildOfClass("Humanoid")
+            or char:WaitForChild("Humanoid",6)
+        if not hum or player.Character~=char then return end
+        __VDX_ROOT.featureLink("VDXAntiTripCharacter",hum.StateChanged,check)
+        __VDX_ROOT.featureLink("VDXAntiTripCharacter",
+            hum:GetPropertyChangedSignal("PlatformStand"),check)
+        report("ARMED / waiting for trips")
+    end
+    function Trip.stop()
+        __VDX_ROOT.stopFeatureConnections("VDXAntiTrip")
+        __VDX_ROOT.stopFeatureConnections("VDXAntiTripCharacter")
+        Trip.character=nil
+        report("OFF")
+    end
+    function Trip.start()
+        Trip.stop()
+        Trip.count=0
+        Trip.last=-math.huge
+        report("ARMED / waiting for trips")
+        __VDX_ROOT.featureLink("VDXAntiTrip",player.CharacterAdded,function(char)
+            task.spawn(bindCharacter,char)
+        end)
+        local lastPoll=-math.huge
+        __VDX_ROOT.featureLink("VDXAntiTrip",RunService.Heartbeat,function()
+            local now=os.clock()
+            if now-lastPoll<0.06 then return end
+            lastPoll=now
+            check()
+        end)
+        if player.Character then task.spawn(bindCharacter,player.Character) end
+    end
+end
+
+]==],"V3 stronger anti fling and event-driven anti trip")
+
+    replaceUnique([==[__VDX_ROOT.section(pages.Protection,"Anti Fling / self protection")
+switch(pages.Protection,"Anti Fling  /  velocity guard","AntiFling",function(on)
+    if on then __VDX_ROOT.V3Defense.AntiFling.start() else __VDX_ROOT.V3Defense.AntiFling.stop() end
+end,"Dampen extreme self spin or knockback; no position lock or other-player effects")
+__VDX_ROOT.V3Defense.AntiFling.statusLabel=note(pages.Protection,"ANTI FLING: OFF | blocked 0")
+note(pages.Protection,"Only reacts to extraordinary velocity/spin. TP Walk, Follow/Orbit, grabs and planned teleports have priority.")]==],[==[__VDX_ROOT.section(pages.Protection,"Anti Fling / Anti Trip")
+switch(pages.Protection,"ANTI FLING / FAST GUARD","AntiFling",function(on)
+    if on then __VDX_ROOT.V3Defense.AntiFling.start() else __VDX_ROOT.V3Defense.AntiFling.stop() end
+end,"Fast velocity and spin protection; respects TP Walk, Grab and planned teleports")
+__VDX_ROOT.V3Defense.AntiFling.statusLabel=note(pages.Protection,"ANTI FLING: OFF | blocked 0")
+switch(pages.Protection,"ANTI TRIP / AUTO GET UP","AntiTrip",function(on)
+    if on then __VDX_ROOT.V3Defense.AntiTrip.start() else __VDX_ROOT.V3Defense.AntiTrip.stop() end
+end,"React to Physics, Ragdoll, PlatformStanding and tilted FallingDown states")
+__VDX_ROOT.V3Defense.AntiTrip.statusLabel=note(pages.Protection,"ANTI TRIP: OFF | recovered 0")
+note(pages.Protection,"Anti Trip only restores your character; it does not trigger a classroom teleport. Both guards yield to confirmed grabs and intentional actions.")]==],"AntiFling AntiTrip switches")
+
+    replaceRegion("-- VDX ALL ONCE: one sequential carry-request pass, not a repeating broadcast.","end -- Player action UI function scope",[==[]==],"remove carry requests all once feature")
+
+    replaceUnique([==[        step("Carry requests",function()
+            if __VDX_ROOT.V3Defense.stopAllCarryRequests then
+                __VDX_ROOT.V3Defense.stopAllCarryRequests()
+            end
+        end)]==],[==[]==],"remove all once unload cleanup")
+
+    replaceUnique([==[        step("Anti Fling",function() __VDX_ROOT.V3Defense.AntiFling.stop() end)
+        step("Death TP"]==],[==[        step("Anti Fling",function() __VDX_ROOT.V3Defense.AntiFling.stop() end)
+        step("Anti Trip",function() __VDX_ROOT.V3Defense.AntiTrip.stop() end)
+        step("Death TP"]==],"unload anti trip cleanly")
+
+    replaceUnique([==[__VDX_ROOT.__VDX_UI.TOTAL_CONTROLS = 25]==],[==[__VDX_ROOT.__VDX_UI.TOTAL_CONTROLS = 26]==],"Home active control count anti trip")
     return source
 end
 ]====]
