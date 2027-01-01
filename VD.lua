@@ -1,4 +1,4 @@
--- VDX PRIME 2027 MAIN / V3 AntiGrab + classroom AntiFarm
+-- VDX PRIME 2027 MAIN / V2 instant AntiGrab + classroom AntiFarm
 -- Canonical entrypoint remains VD.lua. Loads the previous full encoded release
 -- at an immutable commit, applies only verified source patches in memory.
 local pinned="https://raw.githubusercontent.com/VoidDivineX/Void-anti-tp/53cb7b27b870f12d3f1b10a942a46138449306f5/VD.lua"
@@ -1320,6 +1320,78 @@ __VDX_ROOT.FARM_MIN_HIT_DAMAGE=2]==],"Anti Farm remember positively confirmed hi
         end)
         __VDX_ROOT.featureLink("AntiGrabCharacter",
             hum:GetPropertyChangedSignal("PlatformStand"),instantGetUp)]==],"Anti Grab independent immediate GetUp listener")
+
+
+    replaceUnique([==[    local held=isHeld(char,hum,root)
+    local signal=__VDX_ROOT.allConnections.grabReliability.signals]==],[==[    local held=isHeld(char,hum,root)
+    -- ILOVESCRIPTS V2: PlatformStand is the immediate incoming-carry
+    -- trigger. Anti Ragdoll never needs to be ON for this check.
+    -- Keep this fallback local to Anti Grab so Anti Farm's hit attribution
+    -- is not mistaken for a confirmed attacker.
+    if not held and hum.PlatformStand and not hum.SeatPart
+        and not __VDX_ROOT.outgoingCarry(char,hum)
+        and not __VDX_ROOT.ragdollTrip then
+        held=true
+        __VDX_ROOT.allConnections.grabReliability.status(
+            "V2 PLATFORMSTAND / instant incoming recovery")
+    end
+    local signal=__VDX_ROOT.allConnections.grabReliability.signals]==],"V2 AntiGrab trigger on first PlatformStand independently of AntiRagdoll")
+
+    replaceUnique([==[function __VDX_ROOT.checkAntiGrabImmediate()
+    local handoff=__VDX_ROOT.V3Defense.ActionReturn]==],[==[function __VDX_ROOT.checkAntiGrabImmediate(force)
+    local handoff=__VDX_ROOT.V3Defense.ActionReturn]==],"V2 AntiGrab force immediate first lock check")
+
+    replaceUnique([==[    if now-__VDX_ROOT.antiGrabImmediateLast<0.005 then]==],[==[    if not force and now-__VDX_ROOT.antiGrabImmediateLast<0.005 then]==],"V2 AntiGrab skip 5ms coalescing on confirmed PlatformStand")
+
+    replaceUnique([==[        __VDX_ROOT.featureLink("AntiGrabCharacter",hum.StateChanged,function()
+            instantGetUp()
+            __VDX_ROOT.checkAntiGrabImmediate()
+        end)
+        __VDX_ROOT.featureLink("AntiGrabCharacter",
+            hum:GetPropertyChangedSignal("PlatformStand"),instantGetUp)]==],[==[        -- Detect and save the pre-grab checkpoint BEFORE clearing
+        -- PlatformStand. The previous order destroyed the evidence.
+        __VDX_ROOT.featureLink("AntiGrabCharacter",hum.StateChanged,function()
+            __VDX_ROOT.checkAntiGrabImmediate(hum.PlatformStand)
+            instantGetUp()
+        end)
+        __VDX_ROOT.featureLink("AntiGrabCharacter",
+            hum:GetPropertyChangedSignal("PlatformStand"),function()
+                if hum.PlatformStand then
+                    __VDX_ROOT.checkAntiGrabImmediate(true)
+                end
+                instantGetUp()
+            end)]==],"V2 AntiGrab detect lock before local GetUp clears evidence")
+
+    replaceUnique([==[        -- Keep StopCarry/Decline and local GetUp; do not teleport the owner.
+        local sent,controller=false,false]==],[==[        -- ILOVESCRIPTS V2: EventTeleportEvent:FireServer() after an
+        -- incoming PlatformStand lock. This teleports OUR character and
+        -- is followed by an old-position return; never target another user.
+        -- A guard inside requestTFKAntiGrab allows only one escape per hold.
+        local sent,controller=__VDX_ROOT.requestTFKAntiGrab(now)]==],"V2 AntiGrab restore EventTeleportEvent self escape from supplied reference")
+
+    replaceUnique([==[            __VDX_ROOT.allConnections.grabReliability.status("LOCAL RECOVERY / classroom teleport disabled")]==],[==[            __VDX_ROOT.allConnections.grabReliability.status(
+                "LOCAL GET-UP / remote unavailable or return checkpoint missing")]==],"V2 AntiGrab show actual escape request status")
+
+    replaceUnique([==[    if not alive or not enabled.AntiGrab or savedConfig.isOutboundActionActive()
+        or not __VDX_ROOT.grabReturnState.home or __VDX_ROOT.grabReturnState.homeChar~=player.Character
+        or __VDX_ROOT.grabReturnState.escapeTeleported then]==],[==[    local handoff=__VDX_ROOT.V3Defense.ActionReturn
+    if not alive or not enabled.AntiGrab or __VDX_ROOT.farmCounterBusy
+        or (handoff and handoff.isLocked())
+        or not __VDX_ROOT.grabReturnState.home
+        or __VDX_ROOT.grabReturnState.homeChar~=player.Character
+        or __VDX_ROOT.grabReturnState.escapeTeleported then]==],"V2 AntiGrab do not block self escape for passive ActionReturn watcher")
+
+    replaceUnique([==[        if not origin then
+            __VDX_ROOT.allConnections.grabReliability.status("GRAB FOUND / no safe pre-grab location")
+        else]==],[==[        -- If the game grabbed us before the first grounded checkpoint,
+        -- use the FIRST detected position, never a classroom/void snap.
+        if not origin and root.Position.Y>workspace.FallenPartsDestroyHeight+80
+            and (root.Position-Vector3.new(53.5,4,118.2)).Magnitude>65 then
+            origin=char:GetPivot()
+        end
+        if not origin then
+            __VDX_ROOT.allConnections.grabReliability.status("GRAB FOUND / no safe pre-grab location")
+        else]==],"V2 AntiGrab use safe current location only if no earlier checkpoint exists")
 
     return source
 end
