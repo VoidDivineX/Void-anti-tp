@@ -1,263 +1,29 @@
--- VOID HUB - STANDALONE ANTI-TP PANIC
--- Defensive local detector only.
--- Detects extreme forced-looking teleports / void drops.
--- Auto-rejoins after 2 critical events within 5 seconds.
--- Uses normal Roblox TeleportService. No attack/retaliation logic.
-
-local Players = game:GetService("Players")
-local RunService = game:GetService("RunService")
-local TeleportService = game:GetService("TeleportService")
-local StarterGui = game:GetService("StarterGui")
-
-local LocalPlayer = Players.LocalPlayer
-local PlayerGui = LocalPlayer:WaitForChild("PlayerGui")
-
-local SAMPLE_INTERVAL = 0.05
-local RAPID_DISTANCE = 150
-local CRITICAL_DISTANCE = 400
-local VOID_DROP_Y = -300
-local MASSIVE_VOID_DROP_Y = -700
-local TELEPORT_SPEED = 2500
-local PANIC_WINDOW = 5
-local PANIC_COUNT = 2
-
-local autoEscape = true
-local escapeInProgress = false
-local lastPosition = nil
-local lastSampleAt = os.clock()
-local lastIncidentAt = -100
-local criticalTimes = {}
-local incidentCount = 0
-
-local gui = Instance.new("ScreenGui")
-gui.Name = "VOID_HUB_ANTI_TP"
-gui.ResetOnSpawn = false
-gui.IgnoreGuiInset = true
-gui.DisplayOrder = 100000
-gui.Parent = PlayerGui
-
-local frame = Instance.new("Frame")
-frame.Size = UDim2.fromOffset(360, 180)
-frame.Position = UDim2.new(0, 20, 0.5, -90)
-frame.BackgroundColor3 = Color3.fromRGB(25, 30, 51)
-frame.BorderSizePixel = 0
-frame.Parent = gui
-
-local c = Instance.new("UICorner")
-c.CornerRadius = UDim.new(0, 10)
-c.Parent = frame
-
-local s = Instance.new("UIStroke")
-s.Color = Color3.fromRGB(89, 101, 164)
-s.Thickness = 1
-s.Transparency = 0.25
-s.Parent = frame
-
-local title = Instance.new("TextLabel")
-title.Size = UDim2.new(1, -20, 0, 28)
-title.Position = UDim2.fromOffset(10, 8)
-title.BackgroundTransparency = 1
-title.Text = "VOID HUB • ANTI-TP PANIC"
-title.TextColor3 = Color3.fromRGB(245, 247, 255)
-title.Font = Enum.Font.GothamBold
-title.TextSize = 15
-title.TextXAlignment = Enum.TextXAlignment.Left
-title.Parent = frame
-
-local status = Instance.new("TextLabel")
-status.Size = UDim2.new(1, -20, 0, 52)
-status.Position = UDim2.fromOffset(10, 40)
-status.BackgroundTransparency = 1
-status.Text = "Status: ARMED\nWaiting for movement..."
-status.TextColor3 = Color3.fromRGB(220, 225, 245)
-status.Font = Enum.Font.Code
-status.TextSize = 12
-status.TextWrapped = true
-status.TextXAlignment = Enum.TextXAlignment.Left
-status.TextYAlignment = Enum.TextYAlignment.Top
-status.Parent = frame
-
-local toggle = Instance.new("TextButton")
-toggle.Size = UDim2.fromOffset(160, 34)
-toggle.Position = UDim2.fromOffset(10, 104)
-toggle.BackgroundColor3 = Color3.fromRGB(38, 44, 72)
-toggle.BorderSizePixel = 0
-toggle.Text = "AUTO ESCAPE: ON"
-toggle.TextColor3 = Color3.fromRGB(245, 247, 255)
-toggle.Font = Enum.Font.GothamBold
-toggle.TextSize = 12
-toggle.Parent = frame
-local tc = Instance.new("UICorner")
-tc.CornerRadius = UDim.new(0, 8)
-tc.Parent = toggle
-
-local rejoin = Instance.new("TextButton")
-rejoin.Size = UDim2.fromOffset(160, 34)
-rejoin.Position = UDim2.fromOffset(190, 104)
-rejoin.BackgroundColor3 = Color3.fromRGB(38, 44, 72)
-rejoin.BorderSizePixel = 0
-rejoin.Text = "REJOIN NOW"
-rejoin.TextColor3 = Color3.fromRGB(245, 247, 255)
-rejoin.Font = Enum.Font.GothamBold
-rejoin.TextSize = 12
-rejoin.Parent = frame
-local rc = Instance.new("UICorner")
-rc.CornerRadius = UDim.new(0, 8)
-rc.Parent = rejoin
-
-local info = Instance.new("TextLabel")
-info.Size = UDim2.new(1, -20, 0, 30)
-info.Position = UDim2.fromOffset(10, 144)
-info.BackgroundTransparency = 1
-info.Text = "2 critical TP/void events within 5s = emergency rejoin"
-info.TextColor3 = Color3.fromRGB(170, 180, 215)
-info.Font = Enum.Font.Code
-info.TextSize = 10
-info.TextXAlignment = Enum.TextXAlignment.Left
-info.Parent = frame
-
-local function notify(text)
-    pcall(function()
-        StarterGui:SetCore("SendNotification", {
-            Title = "VOID HUB • ANTI-TP",
-            Text = text,
-            Duration = 4
-        })
-    end)
-end
-
-local function getRoot()
-    local char = LocalPlayer.Character
-    return char and char:FindFirstChild("HumanoidRootPart")
-end
-
-local function prune(now)
-    local kept = {}
-    for _, t in ipairs(criticalTimes) do
-        if now - t <= PANIC_WINDOW then
-            table.insert(kept, t)
-        end
-    end
-    criticalTimes = kept
-end
-
-local function normalRejoin(reason)
-    if escapeInProgress then return end
-    escapeInProgress = true
-    status.Text = "Status: ESCAPING\n" .. tostring(reason)
-    notify("Repeated critical teleport/void pattern detected. Rejoining.")
-
-    task.delay(0.35, function()
-        local ok, err = pcall(function()
-            TeleportService:Teleport(game.PlaceId, LocalPlayer)
-        end)
-
-        if not ok then
-            escapeInProgress = false
-            status.Text = "Status: REJOIN FAILED\n" .. string.sub(tostring(err), 1, 90)
-        end
-    end)
-end
-
-toggle.Activated:Connect(function()
-    autoEscape = not autoEscape
-    toggle.Text = autoEscape and "AUTO ESCAPE: ON" or "AUTO ESCAPE: OFF"
-end)
-
-rejoin.Activated:Connect(function()
-    normalRejoin("manual")
-end)
-
-LocalPlayer.CharacterAdded:Connect(function()
-    lastPosition = nil
-    lastSampleAt = os.clock()
-    criticalTimes = {}
-
-    task.delay(0.8, function()
-        if not escapeInProgress then
-            status.Text = "Status: ARMED\nRespawn monitoring active"
-        end
-    end)
-end)
-
-task.spawn(function()
-    while gui.Parent do
-        task.wait(SAMPLE_INTERVAL)
-
-        if escapeInProgress then
-            continue
-        end
-
-        local root = getRoot()
-        if not root then
-            lastPosition = nil
-            continue
-        end
-
-        local now = os.clock()
-        local pos = root.Position
-
-        if not lastPosition then
-            lastPosition = pos
-            lastSampleAt = now
-            continue
-        end
-
-        local dt = math.max(now - lastSampleAt, 0.001)
-        local delta = pos - lastPosition
-        local distance = delta.Magnitude
-        local yDelta = delta.Y
-        local calculatedSpeed = distance / dt
-        local linearVelocity = root.AssemblyLinearVelocity.Magnitude
-
-        local positionSetLike = distance >= RAPID_DISTANCE and linearVelocity < 25
-        local strongTeleport = distance >= CRITICAL_DISTANCE or calculatedSpeed >= TELEPORT_SPEED
-        local strongVoid = yDelta <= VOID_DROP_Y
-        local massiveVoid = yDelta <= MASSIVE_VOID_DROP_Y
-
-        local critical =
-            (positionSetLike and strongVoid)
-            or massiveVoid
-            or (strongTeleport and strongVoid)
-
-        if critical and now - lastIncidentAt >= 0.18 then
-            lastIncidentAt = now
-            incidentCount += 1
-
-            prune(now)
-            table.insert(criticalTimes, now)
-
-            status.Text = string.format(
-                "CRITICAL #%d • %.0f studs / %.3fs\nY %.0f • %.0f studs/s • %d/%d in %.0fs",
-                incidentCount,
-                distance,
-                dt,
-                yDelta,
-                calculatedSpeed,
-                #criticalTimes,
-                PANIC_COUNT,
-                PANIC_WINDOW
-            )
-
-            notify(string.format(
-                "Critical TP/void detected: %.0f studs, Y %.0f",
-                distance,
-                yDelta
-            ))
-
-            if autoEscape and #criticalTimes >= PANIC_COUNT then
-                normalRejoin(
-                    tostring(#criticalTimes)
-                    .. " critical TP/void events in "
-                    .. tostring(PANIC_WINDOW)
-                    .. "s"
-                )
+-- VDX packed distribution for VOID_HUB_STANDALONE_ANTI_TP_PANIC.lua
+-- Reversible encoding; making the repository private is necessary for confidentiality.
+local _abc=[=[!"#$%&'()*+,-./0123456789:;<>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ^_`abcdefghijklmnopqrstuvwxy]=]
+local _map={}
+for _i=1,#_abc do _map[string.byte(_abc,_i)]=_i-1 end
+local _data={
+    [=["w3u$_)Z6`toAfu86GUe+Vd7*mTEeBaV>Q@Iuy,s4vxegSBrUUTZQsC:JUfPUG*(qW9qLgE3NyN3*8wrw'Ie$uSZQ03%F`P3CtojKHadeREc>E#aebC%o/j3kt62bTWYxb9G#RR$o?0I^iPn+Fqv;'CO%aRv"Ly2vP%1EA7&Eh.Wd*dt#IZqKebo$<h&ZR$_6`-dVEkth'Lu4?"3%5%rAt#i`kl5+QRkm.s8dGW@@vbq$<FnB"&wF-7mD&`Feu:Zg61NG?&C#'L.SDuvA;iLvup@&2Awp'ko+tkX&7DSA3dC.78U1pQbOqWu^x',++"w5?vkE_-rZ0Uv-R:4Fy_A!AU!#n/N2aOK+Ve:ODmA+GSn(hH"3^hEcvo@VU&?hTEWMV#>/VDT$XgDb(5ssf%gvUWlDPELW/PG>taagNC(jQ+ij5$@CbK"#mJWPSusbPgRy:9O@A`$5p&Im6)#^BY('y%l1qOotSU8^i!hx5V"n7-qEl_gm47UN7MnP%5EMZ$ULW#w1AE1LXWI"6"GB6>Cap!jyFtXGHgM`1-rEwUGuEnYn@kUA_delGx-!ssTr5pZg@Cv6Y_4F#Rp`VkAH7YaclHo<H$033)(QQiBl1ILs3>,/1#+HoSqr_XTA-T98Tc&E')8at^x(0_$UMfEKo)c#ujt.j)3HmLZGWcIsXDB'hfT2l:D-Ks'RK@?xC*Mc*!/mKgH;v?i.%u%;k?tZY2(wmVdT%IZBp:%Ws*9nNmj'`!m'?DLY0$9Q/$ia!&c?R%6RND1L5:59bS;LbhG67BqEYCRA^kaNE.1bYL!`1mKT0*"J78i(IsDbq<wY(Iw%i"D60Tc#!:2VSq+/FIQKd0hq#@qhK-?>k3t<CfNSDKo&nOYo:Wg<OGFN)`_G4fMi!xS#c4C&ll/JEJ_`mer4k8Yg)KtEh5j>0K+4^LrqMiPR#^q/5DW&exfcpNw09Y>MHs0AOR7IuwTgGtsF#hG+97,!B$vZSCy&XTZdXX6_&P#:fwf2i`M/)RFJS%?><.-s,LlWV6E4TE1qiS02xDTv*LMjLY`i5Dm4veIqNgYep-R&Nrh@l#bb3N(etr7c"-uIK?0OU<wM6%&.!B>oj!H^DT0lgCOqyNtau6f`cQ!N@y;6eBT4?@YMcK)P/'(R"GntF*'R2_c#!:,R*S>Q'IU#N'R#@eh)y1IAxE,W.UU#dv?6l(rYKE0)ZNxg2'@1!qHN"Pv:^Tt<.'i'!BI'$lx#y8P,3"b@A$DK<YM2Zg+snOTZfxPJ1M_4f9aErKF^"K9v+cI%wF7xTxS?gt9)<NI$Hwr1FkeAf2lSdOudG98TEc')(J'sk;NeMbPm8a;JYatUHswW_d>!$EyH<a#TjbDv!wj)WNvb63-DG9DnJ!6PN>PvONdQe?'<w$9K7Zvkw<,kM5)f%1/;>H*w>KlWO:<7AAm+I!?g`4q11'rvr?Xk4FRtO3Boe`_Bf5OK`Cb6H<LU/82<;4ok$1vlY.)j>`O49$OWtkP+^pi+O*YFE$(`!opl&sT<cGqB<vhpG>kglkwU5*s(krR#bElo<gd-^S('(efoN.())!uu'fO8uuNGl-Sx/&K/q<7FoTxe'oc.JbB%9`CArj7/uwfAvSYnK@0M!Ss9ShL`ON<q^N5@p_EEg@w'k"OVgI<ytK<#BX!>P'io%/GJV#*aJICy#:DiqIInWVe#`C28%GDtiuA;C!Qi)<5_MW9K%9qK.L3J,(/cYQj,ivhHG(.9,r&jFQ6V&G@BHE;$d*?aZQV)!lPtvMZN,tW9s4&$i3qgp8pbu7x7<gsW1AQUI5gl-AALF%`$J02,H)&";IQ0Xqh.%%XB(PD9amxvJSdjg/VK%XT"G?7&utWb*7r%$yj:PTWK-57"vLXd$tl<Yw+"xlPV#BKP-hFj`1S?%sHJ1M1EtOa`XXR"H@E2Yko1Ktid_(aFUqJgn39J5QV%Px.HLXc$RLwrB;5T4!h*'QvQbvoj5dR,<e:JT22mvNB)V"x`"?l.,s!)IM@v#,y+U^O_VJ;>Gr-6h./K@mKiN7TI&9qK/-5`ef'K@?TQj_LFZ&Ld8F#RgWHPGh;jF12t'CO_sTe>b(uvj+ljI#/"h.n7d(YiRA7jbGys9oPee7Q^H^e8"wbLw85E7Y'#s#Ta6Ehe%(@4nV%/0LCi$q2I_#_,1io0^),7*>RI`g-LF6?Vg--EHL%e0SeDAp,UZJgCw7Z7!<rO+BGhIutYyoOiGn<@oQYipR6RLZ*oS<@D$;HANdme_')y"sbJJ!.6flt#w0wINZ@IBTAQXnCji9,@8>UAbw2lyO/3WbJS`^qNA20dX5q*DE551W-"tVrYb;HdlZ)TRGF>(:3@Kv/mS`EPNS9H@?b9lI.>67WU(;epK>G$5;+nxv)$WsNO.M9T%ZscF,YZA9q41SiVw_CTF_/sI4YwO7sC1(&braj4:mbd2<Ik;glx>pmQIl>5;,'/d/4H"DrEF6pDp5q,2dW7%v<!9KW<FUx/d2Ke4V5V#t8MGgqHpJ8&kI2L<-)tYS`I^bS&Jjb6Zbu;#7M^Qj@XDCkx)?"/PmsHt(b82Z5$3:Hf1?<Io.;WawD0s`_08Z13ioO$T5Z'hKXKMSZ.@l?`J^8*agEkN1f-SNwaal8SIkqn^AFGu30DsJ&+bS5?HP0cFMc-MoodoFGxs&4!hk2hfow:Q._y`7XO:+6@Rk5d9d.eMS+k15YJhj&-Oo6m10/rDUx`CIVVNPmw@-<Q5+xF,Wh*WD3:9yZ,fU.pL4"q:mbd2/tU<?O:5kDTws(xFYhN@<ZJHCk!C@6AAPD?D-Zn3v!vp1XQRLt+pDgJ+??fkpkf)_Vsw-A6%,d#!&gTyktequo.`VS7"0IC+BG"9m7%,QSxB))/oV1tViY6&W8D>#GJt5A4GWIju<`r&t9XEiCQnC<!CY"'NX"44T@KbI7<cDx'j$r8N1ew^OKXo`>ev8>c)<g#Xqs5nJ$sWw4C-fkrJ$A>uRT#nJ<DqeA;BW.c?Q3Gqf+Nr8U`_7"#"Dliev#Eay0<x>a8qJ;AZa7ol,hqJ$W544A3SiYuc*pbXXG_FHu+w+xhG7aYDyQONgSJ<gsx2%O$b"jd(_kc!1pe!"br;(ED%mjyP'^G+C;2.t?xyX(LOAV!mBRA_Z%#1(7Nfq,B0OrHB,t'M0tk$S`Jbg26I4P1M.6@ZwND2_;I%f/nHFkx)?y010cTme#E+SfHqI5M^S&B01o!VTE-uYOhC(F,;)"%l0(Aj(T5.OOLEI8Sp80:l"<?kYlkxTWwfJ6v$L)UNk5!PRQU0?J)8;$#><_lDua;a>5;&J;>ww,WFw?flxX%d8JpW7sVlW@S_:$lwLX+_`THU%21!>86M7NrvM)j%fjPu02Q5Lf#Kw0rC8X<I:I@<*filU^NxVDMuE("92UWl**neoc#3S8R&GTR@#YE$77U-y__G1uC8Fl''IL`pnu8Afq"VEfJAgxA4"mRa`Feu8mUs1R;hq/_#<e;#g2":M`fZ716@#^+<Z78EkYE_sOiFld&qamsrKWUgocf,XA@ShQ-Y&fo_')ijYOhC.J9Z3Z'It_jh'MKeLXu0(5T4!h*'QvQlU"LJjTSBD;JW_EqMDb1Xl%3$.g6Bq3($K9n9prLvTgQXFenbnF_>YSdVx$2^1K!Y)M@?,""?g;j(q,rkq?MV'HlpL<G9ITXpn_d.`2M3+_iqnmZ2KILuGSC-?s<M2d4E?uY$-DeMk3d#V;GI?`B6ueq">QU!o@F>$jc:(ETZXw3M@8Fi(ImB.BZfo8PbDXk0"<6C^s'C5;IyYKa6-pk'o-;@f`0%6R%<e47+-U"cBO<GskH&L<iES$xKKSA2Gx/o0lrv"c2@ocf,S7c^E0F,jNk_e_Hr^E,:A11g^('L96BfR$vfifBeX5ajUO@?Nd%k!&D;h%yoo&0<Hg_t*^grV^;*INy1K,yh-Xw#F?#p/Ui0E/$?u1DZ$hoGm4fLxGiN7!N+i#u8,GlZ,rFO/!)V6;Cwl?^R/%^EGZ8E4IFl.;&t5tc>;m_`&fwFHky(4"+8gqa.*/c"+)C:ki+M%5aK4ka$88`Wje>?#Ca7;+2dRQ/yn?EPr%q-"0Wpu^79cSACQS5*D`lIs+s#UWowrbVbT!;KvZU6qnOfg/ojrL!N6%@^RBF<"Dg/j?77L_FJex+b8irXZQW"m5!8-GJt5E11"G(auIKNb8b"rGah.K@#OuLg.DRFMBDKs*Bd,66@6vVLT."EePLuK;G1t;gt9C:ZlJN(.%,u)#a9xtb.i`h`^FUiDMO>)E.@>7PjuZkqi^Y27vd44%pwx4lwLZEUTM1i91e?P)&ZMvm7Aoi%d6*M-X*FbsI$2@r:I`fH9esA0j*0<aaV4ARKl3,"G"YR"y7p/kVq7nSDCgX7m!ny*DnqWkZ)WjI&Ty+/poi'XZp>.Xr#"OGjX<d3vldRY7_?:UCl8l;JH^?(,ar0r&>U2k^qiu!D%hR<)6xLPgpXPSZB)g053+M`Qn8.b"NHSB%jkj'+rElU&thy`"WIyB8`Rn)DC<(LXc$dKck$R!h&7G">Hb6l9YS'TWnuP!>OhYsd6"LV$%D48_";^,$_LYn:NfS^ESWbH&J5@$xXG7gLZjId9yY(7<Xh:!)^!hl#@_SS_1??>&*4:'*X`0`aPVBJ$V)sCL^p7v*)h>a_Q4+I@QPt2cJFhRE.7bc!hoT"?c7M)F'@cpjqnJV^KEt?A;&S?#-u5j^!qFCu)B_,yA6ZnurVQ`!v,e0a11-GDQte`?OAvX1vb:*B<r5.k9;qm4$Rg%j;(LFCkPR>YnVhQcJ-)kvsR3@o5GRVj0V"ZkX*N/C5m7,Z(MB_%lo@tyhvw4>j.-'ep&pg0+*lif@#v$oZ`W:o*A'ef-qqj^2i6;HL8%nbmXfgGMwtCt>Jf3G)y7u$SXj^jCmhH@'6GGbr09K@O9pMW0hQ9/kVN9JWKllt`crVpWnW@!ccl'J`&fVY&5q%Z9E3CHVo1u%!yh^c,&%1m`c9HV$<ZqgoEpOm)U<<hJ0!!#.1YLdD0HT^7G:?xjXS(D1-igI><.$IF"T:01,2pQLx9Xkl$'B>T1LG>kgltA8?$^cdm/!!VyD#anHid:m:2TB(`f&0ddd<,"!IlN8Q9VXaV5@w?j<q8GFRa&(LlJ_K!Q1LJ`$vSX(nr_-gh(1e#Z5a7`RLY7DNMB.Av!CZbu9Sj)Et%,L%WojvDH`'j_sN5ftgK@Q:.+gL3Dd<bBZ_:.S`>uD%H&Hvc-soY<h-;@7PSur^#XF1J9SDMplZPC`iBLu8<bK`n?ZAqG^IV%fC:?-v+c+,hY9a>r_GD50F>%Bb;HD%bvUGx"R)VAo9oSr,#'WK!g1bsKSc#$:*)1gx$P/DH_Z"/6+PD&T+WS7ktcG#_TDR^xA_NcNG?-!Lt?S,*X343y!+DlSEEw+HMtw6aOP^PT@<1n$'+?yufMI.YMw+yH8oOpLVj0V"a_oOr>PmlAF(e5We.^D9Yk@Y,>Z%:W0GmN_twhNJduTRL6^4J+)(hqFdj'OZRb"xQ*$J+OqTB:LV?"2x?1Mt"/SEW.ZU!w!UX5jFGDtiw0K6*,hfoUANp#k_>?wa^#urKFiB'sQR`NC5(.3.c((MVeXQT?k-KeCnCL_r/tjkA9vqah%Gd3W#H'?!4aWiQ/L;$L38toF.86t-TO4^)qTI&#K>A."G<"(gygJv5wF6qT3-ws?bnsQP2VYK#u)W2t7GDQte`?OAvv9Lj.7:Wkx&0XWolX<gFj"T-1<IEvU!"lALia.-aPMx.h#xjWbeBZloVx3OaGhi&B>v(Aj_%kNftyhvw2/ic<5a8K,LY7DNOoYZA>FK*,:g'>9k;e!bj^3b3*"+iWUNM#SWrk@Y6'AQA,?!3*my/qyscx$%DNU8lIxxF0K@O9Sd:NyO?`#23+"jd^eTPVliECg(>a7e:7NqhBNY&Fj,ib7N"Geybm_6?yvjO5VBt8kCGw'q`_-8)?Qi?Ew6_de&)D6VLT`(eubyo'J'Fa1#>A_PHhe#H'+PBR:.URV*q<uffdn*ldHG3v`'pA#Iqh:,``@>,y:11gi&25K>ds?sbL<m5G3a8>L<'x`7jA/hATWY8(J1M_Rr/NnWaZcbwElxV*?$?6__%kNfbT'9-80wqb5XcH+hJP#*T!'fi8Td+1'KW6amTu)8ayRQ'Dlh*WgWK'XY-8(o8c(lZDmo,"h6'R/scK7P3bM!N3$lsWhZ2h2OQ)4?93*J1%4vj!NZpaHS^5"4&6!b^*wG;OZ/'j-,p,Y^-5RoEq1tOwa%_)Q4EkSK2D;X5b@6GUOmLJ?/j@1)#vG)Wg1jt,lR<mw7SEEj*?::Vj_&>M6i/gI+bJgnqV$Tf`Dieh30Bh!GDS99u<N'N^ba7s8VIiu>d^-#d;`x#fot`36_mN#)$0kvu83"$kx)?8,6;Ynqkstooi3%nEumH13E2o`c!ct<Y.rAqC.N$F5YhN+h'LIEdo8c/9q:OI@?nGEhZ#9FO.ibG'Mh.QUNKOxnIH2#EQ"pA3)m:+s*g"UTZn9?HCLhA0.shneTU9fd7c6B#XG*`9SDMpcrX@_KY<bO@#uyL5xdkf_/AT>HE;Fj)Lp<<gt'/xVZ?Z;I@?A52DNg5qg4mYbs5Wy9oSqvAXdrcO4^)qh/XP)5"D!2>A_PHR-a*lB:cB50LDPAWBt>-aAy!(BYVRF4^@56^*+yPv9LjI8T<r)"*5luttslrL"ifJ@_GEb<'x`!S"v,IP,D+)+atG1j39"NLal_O6G+"l#&T-JTyPwwtyhwI4>j.-5VjfEdVOD3M7Z0^96?FY""ZvyhFD_Hj^2hK*"+iWUNM#SY3gJ'BxH0xDf`c%Z_:.S^/c!y&i1"bIxwX,K@O9SLw7a87uG$8;0xL-d;8c(K;l1*(fJw(?ZCCXXL4guDSv?P-Vi5Ktjihxk<r+:1eDHfH`7guaX54-Qi?rm9nll3"yr8%cSq9_h++p@'Fb*6>A_PHlm#(GCu)@$:0(HHX)pI2q$mqD)Pp8iGDQu6`?OAvbTLH;:+ugl>d^I,M@.U!P0oi<3a8>O<'x`7S"v,ITWY`N04-rPViY6#a`(@lK!AQ>5@:w0_#'#<tyhvwGYy1j%n;yidX)Z9MQO1U7;p_r"GlPpb<RF:j^3bJ*"+iWUNM#SZi`0UA?'Ko,#ktIm*UF2s^>ut3%*:vIxwX,fgf?J`#6MY6xb;"9K6gZlwqn7iBLuJ(bEvG?ZCCXZLYccD7:J'CL`bnYCT;C_AdKq*YT-rH`7guaX54-K^S88:n4+T"e?;.L(KwZjWfu"'OCM!)%1W$l?$G7BW7.ZB04mL`49)$q'22B0a11T3+FS%sa@ouZggm?*B>%R(IeHfd4)hJaX`py7!>!BJMTGkS"v,IkvsRZ+`^peq2&)QWVn2Y1#%g#4Cf@@jvZs&^)R-lI#Kf75a7`oLY7DNNr#hQ<CGj_"?cRSQf,2>O/Q$92LDXjUNM#SnIH2#Ct>Jf/RdA&v!FpjZfsGVJ:Av?J!-F&iHM*lK^y6&9L+FO9SC$!PNAv(Syh.!(ia'f)$NjCW?9LFE30enGWiDrmxO?VVa,j.H&FZ00ekgLqgop!P/(K,@"_v9%pPi7k$hv;uVNZ"'Fb*6>A_PHl8s9OEoJ$&/PvIDq3EvyWtect0^),G+?A"kvU"hyv:Zj#Cn`Xm/KjGNo17w-OWii5?Y)xi'e@gLiBC#uMo<17@oZcHVn6$Poe.%3A,&n"4D1e&o4`qCO1ilHDm5Qx5XcZ+g1hv+M:4E-&n($#+voK#t^jg?aYYEdJ>GkSUJMveWn#M,J@aWv.8OU^see2HpKtJ6?yU?,',yG4s@`wPUV(Bp#XG+19SDMpi*yA&MWtn!<c-fA'e+txm0(l>CV5OsG;JHVcc"KoQm1mW92mP1H`9-haX54-P/&;+"GntF)bIi5uZtD(h(@4(F*?"^)&#%ST<k%P;rTdR)k6>*fX_IYLCckE)R'h!GDQu6`?OAvbTLH;6TGVa%4<ZrN#6@Ofos2/&3lj'<'x`7eI*h+Mo;W''1$WLq6;ADXM(P%K(t!q5#?LyvUoh6tw#HJ4>j.-5a7`RfIqt@N7Wmm?&rrH)))r0Qc5Afj^3bJ*"+iWrg4,VZi^.$EngI_.9C;?n:),BZg^C*D3,*K$7s.HN<fv^d:N'b#XG*`$8R@6k$T04R%6LT<brya'*X`6m.Ba?F.FTT+aN!;tc><&q_v4k3a#4?/8#H,RL91lc!hoT"?c7M89`Z`jacX9SDs3f5Z^I677TP)fKe%Q+PD&-B.s#!X)pI2ZMVQ$J_^/$+Z7W5^cqn4j(xm"!&*3p6yyjMMtw6aSBqgg@8pZdJT(r>S"v,IkvsRZ@o5GRoShrDWW_-yHcuLa3EF4*t#$g(_CBO24>?yF8O9S7LY6KaeT4lb$t,vp"?"G2e4CE2K:dD>*#:TdosE6;V7L:'Ctx9xDf^!.Z_:.Ssa)*g3%*:vJWUm.sZvG7X02d,9KStFgK,98K@g.`K<9@"(jZOt;HNPNTE<rS+o+'<CNjP,YQ)qO_^?wLA<_:>.ulA;4u!dMgd<Pt9j$E27XO*GOt,l$h/W%I'Fb*6>A_PHT;YxYENK/Y+al<Xo;3j5m6UA.0a11-GDQte`?OAvv9Lj.;iELD#<e;#Mr1PXfot_r&3lj'<'x`7koX?7ky7x@@o5GRVj0V"oe.%3Gof(7,^A@>_#&)ltyhvw4>j.-5a7`Re0WM;T_?FI8U/D0'ibT1b5v!Lj^3bJ*"+iWUNM#SnIH2#A?0G//RfBXv?%GLlYB;!3%*:vIxwX,K@O9Sd:NyOA9I*w,8c/BTCK`viBMo#(bEvG?ZCCXm/fVT9!Zfq+)#4ncdsDYr>RO!1eDHfH`7guRE.QTc!hoq"?c7M89`Z`jc"6-jWZVw?y?3T*cB(:l8`_A+Rd>-B.s#!X)pI2q$mqD1?kDV+>aXgsa@ows:,0)6xWSO&2onJg/_qwerxTd&:$Jk&/IUKmK5#<fj0WI8gu1oVj0V"oe.%3/EK?DF$#RRm:%^laun<!4>jt@5a7`RLY7DNeT4lbCPXJF&N#&-Qc69"j^3bJ*"+iWNGNj,nIH1f.+gL3Dd<bBZTh_sa>5lvI";X%4crE-L<I0uPMl_F7!<.3#vY#GON3Lf`xYj8I_&Pe-qaC.W8up',l(xpCHVo1YCT;Cr>QdTIZu3J1e^G.sBMgRpL@P4"?c7M89`Z`O4^)qh/XP)'Fb*6$oxaWkWvhaFjCxZ-Y'Qum@K_hnmHh@0a11-GDQte`?OAvv9Lj.!&*3S7"&odkAW7EP0^MIB3YPr)`qg5l1xSjMoXVZ/o/$SVn54Goe.%3/EK?DF$#RR_%kNft@.duG+;se#wDqisYn3,Y.H.?AU$M/>V5%SQc69"j^3bJ*"+iWUNM#SnIH2#.+ya77O#?nZ_:.Ssa)*g3%*:vIxwX,K@P&cd:NyO#XG*`!b:@:PN@HhiBMo9<bK`n?_bH`m/fVTC_emk(hl;Gtc"I&rCs)FI^SXnH`9-?aX54-KZTjv76p$K%6IJNPl:UQMUqHC'Fb)y*!rF4j^!pDF95V10P7>ae!!n!LVcEW6j4y$&.Oa'j#UpxQ)?btG<`3),q.VfMx'e4X1&H5)*MV%GDT3B]=],
+}
+local _char,_floor,_xor=string.char,math.floor,bit32.bxor
+local _out={}
+local _limit=7653
+for _index=1,#_data do
+    local _enc=_data[_index]
+    local _part={}
+    for _at=1,#_enc,5 do
+        local _a,_b,_c,_d,_e=string.byte(_enc,_at,_at+4)
+        local _num=((((_map[_a]*85+_map[_b])*85+_map[_c])*85+_map[_d])*85+_map[_e])
+        local _base=(_index-1)*8192+_floor((_at-1)/5)*4
+        for _k=0,3 do
+            if _base+_k<_limit then
+                _part[#_part+1]=_char(_xor(_floor(_num/(256^_k))%256,((_base+_k)*17+29)%256))
             end
         end
-
-        lastPosition = pos
-        lastSampleAt = now
     end
-end)
-
-print("VOID HUB STANDALONE ANTI-TP PANIC LOADED")
+    _out[#_out+1]=table.concat(_part)
+end
+local _f,_e=(loadstring or load)(table.concat(_out))
+if not _f then error("VDX packed code failed: "..tostring(_e),0) end
+return _f()
