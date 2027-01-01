@@ -411,6 +411,15 @@ __VDX_ROOT.v3Rescue.farmHitTimes={}]==],"Anti Farm initialize 2 HP hit accumulat
     end
     local function closePopup()]==],"Head UI shows Anti Farm whitelist eligibility after toggle")
 
+
+    replaceUnique([==[    if __VDX_ROOT.farmProtectedThreatNearby(now,root)
+        or (currentTag and currentTag~=target) then return end]==],[==[    if (proof~="tag" and __VDX_ROOT.farmProtectedThreatNearby(now,root))
+        or (currentTag and currentTag~=target) then return end]==],"Multi-hit tagged attacker passes Anti Farm prequeue even near safe bystander")
+
+    replaceUnique([==[            if __VDX_ROOT.farmProtectedThreatNearby(os.clock(),r)
+                or (lateTag and __VDX_ROOT.farmProtected(lateTag)) then]==],[==[            if (not lateTag and __VDX_ROOT.farmProtectedThreatNearby(os.clock(),r))
+                or (lateTag and __VDX_ROOT.farmProtected(lateTag)) then]==],"Multi-hit late known tag bypasses protected bystander veto")
+
     return source
 end
 ]====]
