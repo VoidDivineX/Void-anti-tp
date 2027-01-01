@@ -1117,6 +1117,168 @@ local function isHeld(char,hum,root)
 end
 
 ]==],"Replace VDX Anti Grab detector with V3 incoming-only implementation")
+
+    replaceUnique([==[    if __VDX_ROOT.ragdollTrip then return false end
+    local state=hum:GetState()]==],[==[    -- Anti Grab must work without enabling the separate Anti Ragdoll toggle.
+    if enabled.AntiRagdoll and __VDX_ROOT.ragdollTrip then return false end
+    -- V2 used PlatformStandChanged as its immediate trip/grab trigger.
+    -- Keep the outgoing-carry guard above to protect our own Freeze.
+    if enabled.AntiGrab and hum.PlatformStand and not hum.SeatPart then
+        return true
+    end
+    local state=hum:GetState()]==],"Anti Grab V2 instant PlatformStand without Anti Ragdoll")
+
+    replaceUnique([==[    if savedConfig.isOutboundActionActive() then
+        -- A deliberate Bring/TP must never fight a stale incoming-grab return.]==],[==[    local action=__VDX_ROOT.V3Defense.ActionReturn
+    if __VDX_ROOT.farmCounterBusy or (action and action.isLocked()) then
+        -- Only pause while an outbound handoff is ACTUALLY position-locked,
+        -- not for the 1.85s passive post-counter watcher.
+        -- A deliberate Bring/TP must never fight a stale incoming-grab return.]==],"Anti Grab never pause during inactive post-counter return window")
+
+    replaceUnique([==[    if not alive or not enabled.AntiGrab or savedConfig.isOutboundActionActive()
+        or __VDX_ROOT.antiGrabImmediateBusy or not __VDX_ROOT.antiGrabTick then return end]==],[==[    local handoff=__VDX_ROOT.V3Defense.ActionReturn
+    if not alive or not enabled.AntiGrab or __VDX_ROOT.farmCounterBusy
+        or (handoff and handoff.isLocked())
+        or __VDX_ROOT.antiGrabImmediateBusy or not __VDX_ROOT.antiGrabTick then return end]==],"Anti Grab immediate callback bypass passive ActionReturn window")
+
+    replaceUnique([==[                if not alive or not enabled.AntiGrab
+                    or savedConfig.isOutboundActionActive() or __VDX_ROOT.antiGrabImmediateBusy
+                    or not __VDX_ROOT.antiGrabTick then return end]==],[==[                local handoff=__VDX_ROOT.V3Defense.ActionReturn
+                if not alive or not enabled.AntiGrab or __VDX_ROOT.farmCounterBusy
+                    or (handoff and handoff.isLocked())
+                    or __VDX_ROOT.antiGrabImmediateBusy
+                    or not __VDX_ROOT.antiGrabTick then return end]==],"Anti Grab deferred callback bypass passive return window")
+
+    replaceUnique([==[            if not alive or not enabled.AntiGrab or savedConfig.isOutboundActionActive() then return end]==],[==[            local handoff=__VDX_ROOT.V3Defense.ActionReturn
+            if not alive or not enabled.AntiGrab or __VDX_ROOT.farmCounterBusy
+                or (handoff and handoff.isLocked()) then return end]==],"Anti Grab listen to events during post-counter return monitoring")
+
+    replaceUnique([==[__VDX_ROOT.farmDamageBuffer={char=nil,at=-math.huge,total=0}
+__VDX_ROOT.FARM_MIN_HIT_DAMAGE=2]==],[==[__VDX_ROOT.farmDamageBuffer={char=nil,at=-math.huge,total=0}
+-- A previous verified hit is reusable briefly for a NEW 2+ HP drop,
+-- but only if that attacker remains the sole very-close candidate.
+__VDX_ROOT.farmVerifiedCombo={char=nil,target=nil,at=-math.huge}
+__VDX_ROOT.FARM_MIN_HIT_DAMAGE=2]==],"Anti Farm remember positively confirmed hitter for next hit")
+
+    replaceUnique([==[                and now-strikeAt<=1.25]==],[==[                and now-strikeAt<=1.65]==],"Anti Farm allow one animation to identify adjacent combo hits")
+
+    replaceUnique([==[                        and item.strikeAt>=item.hitAt-0.8
+                        and item.strikeAt<=item.hitAt+0.12)]==],[==[                        and item.strikeAt>=item.hitAt-1.65
+                        and item.strikeAt<=item.hitAt+0.12)
+                    or (item.proof=="combo" and item.comboAt
+                        and item.hitAt-item.comboAt>=0
+                        and item.hitAt-item.comboAt<=1.45)]==],"Anti Farm retain prior confirmed combo proof in worker")
+
+    replaceUnique([==[    elseif proof=="animation" then
+        if __VDX_ROOT.farmNearestVerifiedStriker(damageAt,root)~=target then return end
+    else
+        return
+    end]==],[==[    elseif proof=="animation" then
+        if __VDX_ROOT.farmNearestVerifiedStriker(damageAt,root)~=target then return end
+    elseif proof=="combo" then
+        local combo=__VDX_ROOT.farmVerifiedCombo
+        if combo.char~=char or combo.target~=target
+            or damageAt-combo.at<0 or damageAt-combo.at>1.45
+            or __VDX_ROOT.farmSoleCloseCandidate(now,root)~=target then return end
+    else
+        return
+    end]==],"Anti Farm accept second hit only with verified adjacent combo source")
+
+    replaceUnique([==[        strikeAt=proof=="animation" and __VDX_ROOT.farmStrikeHistory[target] or nil,
+        epoch=__VDX_ROOT.farmCounterEpoch,]==],[==[        strikeAt=proof=="animation" and __VDX_ROOT.farmStrikeHistory[target] or nil,
+        comboAt=proof=="combo" and __VDX_ROOT.farmVerifiedCombo.at or nil,
+        epoch=__VDX_ROOT.farmCounterEpoch,]==],"Anti Farm queue each combo as independently confirmed damage event")
+
+    replaceUnique([==[        __VDX_ROOT.farmCounterAttacker(target,now,proof)
+        return true]==],[==[        __VDX_ROOT.farmCounterAttacker(target,now,proof)
+        -- New HP loss can be a separate punch even if no new AnimationPlayed
+        -- fires; refresh proof only after damage + protected checks pass.
+        local combo=__VDX_ROOT.farmVerifiedCombo
+        combo.char,combo.target,combo.at=char,target,now
+        return true]==],"Anti Farm remember successful hit attribution for immediate next hit")
+
+    replaceUnique([==[    local target=tag or __VDX_ROOT.farmNearestVerifiedStriker(now,root)
+    if target then
+        accept(target,tag and "tag" or "animation")
+        return
+    end]==],[==[    local target=tag or __VDX_ROOT.farmNearestVerifiedStriker(now,root)
+    local proof=tag and "tag" or "animation"
+    if not target then
+        local combo=__VDX_ROOT.farmVerifiedCombo
+        if combo.char==char and combo.target
+            and now-combo.at>=0 and now-combo.at<=1.45
+            and __VDX_ROOT.farmSoleCloseCandidate(now,root)==combo.target then
+            target=combo.target
+            proof="combo"
+        end
+    end
+    if target then
+        accept(target,proof)
+        return
+    end]==],"Anti Farm recognize new combo hit without waiting for another animation")
+
+    replaceUnique([==[            local candidate=lateTag or __VDX_ROOT.farmNearestVerifiedStriker(now,r)
+            if candidate then
+                accepted=accept(candidate,lateTag and "tag" or "animation")
+                break
+            end]==],[==[            local candidate=lateTag or __VDX_ROOT.farmNearestVerifiedStriker(now,r)
+            local proof=lateTag and "tag" or "animation"
+            if not candidate then
+                local combo=__VDX_ROOT.farmVerifiedCombo
+                if combo.char==char and combo.target
+                    and now-combo.at>=0 and now-combo.at<=1.45
+                    and __VDX_ROOT.farmSoleCloseCandidate(os.clock(),r)==combo.target then
+                    candidate=combo.target
+                    proof="combo"
+                end
+            end
+            if candidate then
+                accepted=accept(candidate,proof)
+                break
+            end]==],"Anti Farm delayed next-hit evidence supports verified combo")
+
+    replaceUnique([==[            local untilFree=os.clock()+0.65
+            while alive and enabled.AntiFarm
+                and __VDX_ROOT.V3Defense.ActionReturn.isLocked()
+                and tostring(__VDX_ROOT.V3Defense.ActionReturn.status())
+                    :find("ANTI FARM COUNTER",1,true)
+                and os.clock()<untilFree do
+                task.wait(0.02)
+            end]==],[==[            local untilFree=os.clock()+1.0
+            while alive and enabled.AntiFarm
+                and __VDX_ROOT.V3Defense.ActionReturn.isLocked()
+                and tostring(__VDX_ROOT.V3Defense.ActionReturn.status())
+                    :find("ANTI FARM COUNTER",1,true)
+                and os.clock()<untilFree do
+                task.wait(0.01)
+            end]==],"Anti Farm shorten queue polling while preserving self-return lock")
+
+    replaceUnique([==[            task.wait(0.02)
+        end
+        __VDX_ROOT.farmCounterBusy=false
+        __VDX_ROOT.farmCounterWorker=false]==],[==[            task.wait(0.005)
+        end
+        __VDX_ROOT.farmCounterBusy=false
+        __VDX_ROOT.farmCounterWorker=false]==],"Anti Farm reduce next counter scheduling yield")
+
+    replaceUnique([==[    if not rescued and telemetry.pendingRescues<2 then]==],[==[    if not rescued and telemetry.pendingRescues<4 then]==],"Anti Farm allow additional parallel local stun recovery observations")
+
+    replaceUnique([==[    __VDX_ROOT.farmDamageBuffer.at=-math.huge
+    table.clear(__VDX_ROOT.v3Rescue.farmHitTimes)
+    __VDX_ROOT.stopFeatureConnections("V3FarmPlayers")]==],[==[    __VDX_ROOT.farmDamageBuffer.at=-math.huge
+    __VDX_ROOT.farmVerifiedCombo.char=nil
+    __VDX_ROOT.farmVerifiedCombo.target=nil
+    __VDX_ROOT.farmVerifiedCombo.at=-math.huge
+    table.clear(__VDX_ROOT.v3Rescue.farmHitTimes)
+    __VDX_ROOT.stopFeatureConnections("V3FarmPlayers")]==],"Anti Farm reset combo evidence on disable")
+
+    replaceUnique([==[        __VDX_ROOT.farmDamageBuffer.at=-math.huge
+        __VDX_ROOT.farmReturn.char=nil]==],[==[        __VDX_ROOT.farmDamageBuffer.at=-math.huge
+        __VDX_ROOT.farmVerifiedCombo.char=nil
+        __VDX_ROOT.farmVerifiedCombo.target=nil
+        __VDX_ROOT.farmVerifiedCombo.at=-math.huge
+        __VDX_ROOT.farmReturn.char=nil]==],"Anti Farm reset combo proof on respawn")
+
     return source
 end
 ]====]
