@@ -1,20 +1,26 @@
--- MiniTools R7 / maintained protected loader
-local p=game:GetService("Players").LocalPlayer
-if not p then return end
-if tostring(p.Name or ""):lower()=="zoro_oplegend" then
-    pcall(function() p:Kick("MiniTools access revoked.") end)
-    return
+-- MiniTools R7 / protected V3 Bring Freeze Auto Decline loader
+-- Reversible source obfuscation. Underlying behavior and source URL unchanged.
+local _p={
+    [=[98c73f19e0d09a7c32fdab8f1134acf02a1a02c5b0603719c48c7228a1c6994f21efdc804c3ab3a4925303f9a30c571fc6bb63640993847920e78dab4422d8a5875c36f7acd61138f1b37e5903d5f939]=],
+    [=[6b36c0877822d3d48c5b32fecb9f4d40fba58b1419bea760581c87ae74320ec28b3a2aeadde44a3eadb6985f15e4a26e5242effa475f1ecdfd7d355c93c4326ae9d598412ba6eac51040eda3735934cf]=],
+    [=[a5665a13ccb0776a5dc68f793f8c9bd0057affa798420fb0ab77590fd5bf642e5d83ff647335da8b767aa5f1984832c4aa954317b9af605b08d1a42c3313dd8f7e2f1b9acb3773edd3960e56b1e6db10]=],
+    [=[17ffbb714b00a9bd63267dc08e752aec95a84a1dc5face0a10db89b56529d49c566520e69f51114ff2d0277eb787d91364a8b598463df2a4dd6135dfec245304d1aa7c7e568191793aacd085553efea2]=],
+    [=[80593ae6aa915d1cf8bc731212c9b63f1315c6805d27f5d183470fa397994204b8ab914000b3a778121fc6b57f6936d98b731bebd6825007dff5a8650ff5a46d5c04f88b4b4c1ac6ba4d010ed4836135]=],
+    [=[dafe8a4735e7ad9d7250a7fe37075993e5245301c8fc192412d1867071f5cf91482ab2b0965d17eaa46c5044cea525341cc7ba3c60579dc63f7fa592df5234e3b188460afee66e5919caf96a2d19c492]=],
+    [=[3d250c9a8a723cebd6da0e76a0f6cb0055aae62d3302ccbb6c2e57c38a3a38efc0987c31b4ce904931feef9a4408f8a46c55018cf02e311dd9976522a1d18a4d30b0f7805d2ed4ad891a34ce92281552]=],
+    [=[9aa838795b80cd6b39e3da9c0876eeae910355fdafde5d07e9f2685751c9a9303103df81313deccd9f4132a5bfcb0913e1b8965a0ebcf37c5517c9d631665b9080683debcbc60103afecd96e34df8744]=],
+    [=[1b44bd89297a1cdfb37e281dd5c67d31ecd68a4063aee1d60316f8bf754402ceb2224c1bdcac702d549ed7355be3d5942f33e9e4974117b8be6d421ec2b331261cc4bb3c6b33faa65406c8f3bd7504df]=],
+    [=[87bc7036ae9131085f94e63e724789cc24660bc69c7b7aa8d2800732feb2db430aefbd675c54c5b163265f8e8d7928e1d9ca4030e8ca921526b0ebcd1d12e9a560134fd0b16b2d728dc2376ce4c4994f]=],
+    [=[27a29daf0b70bd8aa87b2bd8ff28192d858960310bcd86383be3db854537ffa99a447ff2a8975f0df9f02b0c58acbe7e2170c38b7a2fef988b4c7bfba98f1648f9a59e501aeaa161531587b3636617df]=],
+    [=[847e66acca81562aeea7de2608f0eb744c1afafc6f505ad6e0302109df856f39ead4cd042de6a6960d07e5be6e4443828e28115aeb8b5a04399cc93e0ca6f89f482ae6a89c0e06eabf6d455681f4256e]=],
+    [=[01c5ac603b17dd8f3525efc5d80a6bb9e59f410093bc664c18d0b92c271883c91f]=],
+}
+local _x=table.concat(_p)
+local _out={}
+for _i=1,#_x,2 do
+    local _j=(_i-1)/2
+    _out[#_out+1]=string.char(bit32.bxor(tonumber(_x:sub(_i,_i+1),16),(_j*53+181)%256))
 end
-local BUILD="MINITOOLS_OBF_R7_20261231"
-local SRC="https://raw.githubusercontent.com/VoidDivineX/Void-anti-tp/main/MiniTools_R7_Incoming_Bring_Freeze_Decline_20261230.lua"
-local stamp=tostring(os.time()).."-"..tostring(math.floor(os.clock()*100000))
-local ok,source=pcall(function() return game:HttpGet(SRC.."?r7="..stamp) end)
-if not ok or type(source)~="string" then
-    error("["..BUILD.."] Download failed: "..tostring(source),0)
-end
-if not source:find("MINITOOLS_OBF_R7_20261231",1,true) or not source:find("local _data={",1,true) then
-    error("["..BUILD.."] Source validation failed",0)
-end
-local fn,why=(loadstring or load)(source)
-if type(fn)~="function" then error("["..BUILD.."] Compile error: "..tostring(why),0) end
-return fn()
+local _fn,_why=(loadstring or load)(table.concat(_out))
+if not _fn then error("[MiniTools R7] Protected loader decode failed: "..tostring(_why),0) end
+return _fn()
